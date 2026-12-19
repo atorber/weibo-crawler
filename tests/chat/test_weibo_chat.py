@@ -300,7 +300,8 @@ class ServiceChatApiIntegrationTest(unittest.TestCase):
         # /chat HTML route renders console page
         r_html = self.client.get("/chat")
         self.assertEqual(r_html.status_code, 200)
-        self.assertIn("私信管理".encode("utf-8"), r_html.data)
+        self.assertIn(b'id="chat-input-text"', r_html.data)
+        self.assertIn(b'id="btn-chat-send"', r_html.data)
 
         fake_chat = mock.MagicMock()
         fake_chat.check_auth.return_value = {

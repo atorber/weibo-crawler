@@ -592,12 +592,12 @@ def cmd_chat(args):
     as_json = bool(getattr(args, "json", False))
     client = _build_chat_client(getattr(args, "via", "auto"))
 
-    def _finish(d, ok_key="ok", text_lines=None):
+    def _finish(d, ok_key="ok", text_lines=None, trace=None):
         ok = bool(d.get(ok_key))
         if as_json:
             out = dict(d)
             out.pop("raw", None) if not getattr(args, "raw_json", False) else None
-            out["passthrough"] = client.trace
+            out["passthrough"] = client.trace if trace is None else trace
             print(json.dumps(out, indent=2, ensure_ascii=False, default=str))
         else:
             if text_lines:
@@ -654,7 +654,87 @@ def cmd_chat(args):
             lines = ["No messages found."] if not msgs else []
             for m in msgs:
                 text = (m.get("text") or "").replace("\n", " ")
+                if m.get("is_voice"):
+                    urls = m.get("voice_urls") or []
+                    text = "[语音] " + (", ".join(urls) if urls else "（未找到音频地址）")
                 lines.append(f"[{m.get('mid')}] {m.get('created_at', '')} {m.get('sender_name') or m.get('sender_uid')}: {text}")
+        _finish(d, text_lines=lines)
+        return
+
+    if action == "voices":
+        if not args.uid and not args.gid:
+            print("❌ Either --uid or --gid is required for 'voices'")
+            sys.exit(1)
+        if args.out and not args.download:
+            print("❌ --out requires --download for 'voices'")
+            sys.exit(1)
+        target_gid = args.gid or (args.uid if len(str(args.uid).strip()) >= 15 else "")
+        params = {
+            "uid": args.uid or "",
+            "gid": target_gid,
+            "count": args.limit,
+            "max_id": args.max_id or 0,
+            "unfollow": bool(args.unfollow),
+        }
+        if args.download:
+            outdir = os.path.abspath(args.out) if args.out else None
+            if client.transport == "http":
+                payload = dict(params)
+                if outdir:
+                    payload["output_dir"] = outdir
+                res = http_request("/api/chat/voices/download", method="POST", payload=payload, timeout=300)
+                d = res.get("data") if isinstance(res.get("data"), dict) else {}
+                if res.get("code") == -1:
+                    d = {"ok": False, "message": res.get("msg") or "连接在线服务失败"}
+                elif not d:
+                    d = {"ok": res.get("code") == 200, "message": res.get("message") or res.get("msg") or ""}
+                lines = [f"{'✅' if d.get('ok') else '❌'} {d.get('message') or d.get('msg') or '语音下载失败'}"]
+                for it in d.get("items") or []:
+                    if it.get("status") == "failed":
+                        lines.append(f"   ❌ {it.get('voice_id') or '未知'}: {it.get('error') or '下载失败'}")
+                    else:
+                        icon = "⏭️" if it.get("status") == "skipped" else "✅"
+                        lines.append(f"   {icon} {it.get('voice_id')}: {it.get('path')}")
+                _finish(d, text_lines=lines, trace=res.get("passthrough"))
+            else:
+                d = client.download_voice_messages(
+                    uid="" if target_gid else (args.uid or ""),
+                    gid=target_gid,
+                    count=args.limit,
+                    max_id=args.max_id or 0,
+                    unfollow=bool(args.unfollow),
+                    output_dir=outdir,
+                )
+                lines = [f"{'✅' if d.get('ok') else '❌'} {d.get('message') or d.get('msg') or '语音下载失败'}"]
+                for it in d.get("items") or []:
+                    if it.get("status") == "failed":
+                        lines.append(f"   ❌ {it.get('voice_id') or '未知'}: {it.get('error') or '下载失败'}")
+                    else:
+                        icon = "⏭️" if it.get("status") == "skipped" else "✅"
+                        lines.append(f"   {icon} {it.get('voice_id')}: {it.get('path')}")
+                _finish(d, text_lines=lines)
+            return
+
+        if target_gid:
+            d = client.get_group_messages(gid=target_gid, count=args.limit, max_mid=args.max_id or 0)
+        else:
+            d = client.get_conversation(
+                uid=args.uid, count=args.limit, max_id=args.max_id or 0, unfollow=bool(args.unfollow)
+            )
+        if d.get("ok"):
+            voice_msgs = [m for m in (d.get("items") or []) if m.get("is_voice")]
+            out = dict(d)
+            out["items"] = voice_msgs
+            out["messages"] = voice_msgs
+            out["voice_message_count"] = len(voice_msgs)
+            out["voice_file_count"] = len({vid for m in voice_msgs for vid in (m.get("voice_ids") or [])})
+            d = out
+            lines = ["No voice messages found."] if not voice_msgs else []
+            for m in voice_msgs:
+                urls = ", ".join(m.get("voice_urls") or []) or "（未找到音频地址）"
+                lines.append(f"[{m.get('mid')}] {m.get('created_at', '')} {m.get('sender_name') or m.get('sender_uid')}: [语音] {urls}")
+        else:
+            lines = None
         _finish(d, text_lines=lines)
         return
 
@@ -876,7 +956,7 @@ def main():
 
     # Direct Message & Group Chat Management
     p_chat = subparsers.add_parser("chat", help="Weibo Direct Messages & Group Chats (built on /webim/* pass-through)")
-    p_chat.add_argument("action", choices=["status", "contacts", "messages", "send", "recall", "delete", "read", "raw"], default="status", nargs="?")
+    p_chat.add_argument("action", choices=["status", "contacts", "messages", "voices", "send", "recall", "delete", "read", "raw"], default="status", nargs="?")
     p_chat.add_argument("--uid", type=str, help="Target 1-on-1 user UID")
     p_chat.add_argument("--gid", type=str, help="Target group chat GID (>=15 digits)")
     p_chat.add_argument("--text", "-t", type=str, help="Message text content")
@@ -886,6 +966,8 @@ def main():
     p_chat.add_argument("--unfollow", action="store_true", help="Target unfollowed message box (public)")
     p_chat.add_argument("--limit", "-l", type=int, default=20, help="Number of contacts or messages to fetch")
     p_chat.add_argument("--max-id", type=int, default=0, help="Pagination cursor (max_id / max_mid / cursor)")
+    p_chat.add_argument("--download", action="store_true", help="For 'voices': explicitly download audio files (default is list only)")
+    p_chat.add_argument("--out", type=str, help="For 'voices --download': destination directory (default: weibo_data/chat_voices/YYYYMMDD)")
     p_chat.add_argument("--dry-run", action="store_true", help="Validate chat message parameters without sending")
     p_chat.add_argument("--via", choices=["auto", "http", "local"], default="auto", help="Pass-through transport: http=service /webim/*, local=in-process proxy_webim")
     p_chat.add_argument("--method", type=str, help="HTTP method for 'raw' (default GET, or POST when --data given)")

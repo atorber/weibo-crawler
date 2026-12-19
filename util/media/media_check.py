@@ -11,6 +11,12 @@ import os
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff"}
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".m4v", ".webm"}
+AUDIO_EXTENSIONS = {".mp3"}
+
+# MPEG Layer III bitrate tables (kbps)。索引 0（free）与 15（bad）不合法。
+_MP3_BITRATES_V1 = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
+_MP3_BITRATES_V2 = (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)
+_MP3_SAMPLE_RATES = {3: (44100, 48000, 32000), 2: (22050, 24000, 16000), 0: (11025, 12000, 8000)}
 
 _HTML_PREFIXES = (
     b"<!doctype",
@@ -27,8 +33,81 @@ def looks_like_html(data: bytes) -> bool:
     return head.startswith(_HTML_PREFIXES)
 
 
+def _mp3_frame_header(data: bytes, offset: int) -> tuple[int, int, int] | None:
+    """解析一个 MPEG Layer III 帧头，返回 (帧长, 版本位, 采样率)。"""
+    if offset < 0 or offset + 4 > len(data):
+        return None
+    b0, b1, b2, b3 = data[offset : offset + 4]
+    if b0 != 0xFF or (b1 & 0xE0) != 0xE0:
+        return None
+    version = (b1 >> 3) & 0x03
+    if version == 1 or ((b1 >> 1) & 0x03) != 1:  # 保留版本 / 非 Layer III
+        return None
+    bitrate_idx = b2 >> 4
+    sample_idx = (b2 >> 2) & 0x03
+    if bitrate_idx in (0, 15) or sample_idx == 3 or (b3 & 0x03) == 2:
+        return None
+    bitrate = (_MP3_BITRATES_V1 if version == 3 else _MP3_BITRATES_V2)[bitrate_idx] * 1000
+    sample_rate = _MP3_SAMPLE_RATES[version][sample_idx]
+    padding = (b2 >> 1) & 0x01
+    coeff = 144 if version == 3 else 72
+    frame_length = coeff * bitrate // sample_rate + padding
+    if frame_length < 4:
+        return None
+    return frame_length, version, sample_rate
+
+
+def _id3v2_total_size(data: bytes) -> int | None:
+    """返回开头 ID3v2 标签总字节数（含头和可选 footer）；非法返回 None。"""
+    if len(data) < 10 or data[:3] != b"ID3":
+        return None
+    if data[3] == 0xFF or data[4] == 0xFF or any(b & 0x80 for b in data[6:10]):
+        return None
+    size = 0
+    for b in data[6:10]:
+        size = (size << 7) | b
+    footer = 10 if data[5] & 0x10 else 0
+    return 10 + size + footer
+
+
+def _validate_mp3(data: bytes) -> tuple[bool, str]:
+    """校验 MP3 的 ID3v2/ID3v1 与每一帧边界，能识别截断和尾随垃圾。"""
+    total = len(data)
+    offset = 0
+    while offset < total and data[offset : offset + 3] == b"ID3":
+        tag_size = _id3v2_total_size(data[offset:])
+        if tag_size is None:
+            return False, "MP3 的 ID3v2 标签头无效"
+        if offset + tag_size > total:
+            return False, "MP3 不完整（ID3v2 标签被截断）"
+        offset += tag_size
+    end = total
+    if end - offset >= 128 and data[end - 128 : end - 125] == b"TAG":
+        end -= 128
+    if offset >= end:
+        return False, "MP3 缺少音频帧"
+    reference = None
+    frames = 0
+    while offset < end:
+        header = _mp3_frame_header(data, offset)
+        if header is None:
+            return False, f"MP3 音频帧损坏（字节偏移 {offset}）"
+        frame_length, version, sample_rate = header
+        if offset + frame_length > end:
+            return False, f"MP3 音频帧不完整（字节偏移 {offset}）"
+        if reference is None:
+            reference = (version, sample_rate)
+        elif reference != (version, sample_rate):
+            return False, f"MP3 音频帧采样参数不一致（字节偏移 {offset}）"
+        offset += frame_length
+        frames += 1
+    if frames < 2:
+        return False, "MP3 音频帧过少（可能下载截断）"
+    return True, ""
+
+
 def detect_kind(data: bytes) -> str:
-    """根据文件头判断媒体类型；返回 jpeg/png/gif/webp/bmp/tiff/mp4/mov/webm/html/unknown/empty。"""
+    """根据文件头判断媒体类型；返回 jpeg/…/webm/mp3/html/unknown/empty。"""
     if not data:
         return "empty"
     if data.startswith(b"\xff\xd8\xff"):
@@ -52,6 +131,14 @@ def detect_kind(data: bytes) -> str:
         return "mp4"
     if data.startswith(b"\x1aE\xdf\xa3"):
         return "webm"
+    if (
+        data.startswith(b"ID3")
+        and len(data) >= 10
+        and data[3] != 0xFF
+        and data[4] != 0xFF
+        and not any(b & 0x80 for b in data[6:10])
+    ) or _mp3_frame_header(data, 0) is not None:
+        return "mp3"
     if looks_like_html(data):
         return "html"
     return "unknown"
@@ -74,6 +161,7 @@ def validate_bytes(
     返回 (ok, reason, kind, detected_extension)。
     - 图片：校验文件头与关键尾部标记；
     - 视频：校验常见容器签名（ftyp / EBML）；
+    - 音频：MP3 校验 ID3 标签边界并逐帧核对到文件末尾；
     - HTML/XML 错误页：直接判失败；
     - 无法识别的类型：如果 URL/期望扩展名表明是媒体，则判失败，否则放行。
     """
@@ -111,6 +199,9 @@ def validate_bytes(
         return True, "", kind, ".mov"
     if kind == "webm":
         return True, "", kind, ".webm"
+    if kind == "mp3":
+        ok, reason = _validate_mp3(data)
+        return ok, reason, kind, ".mp3" if ok else None
 
     # unknown：如果期望/URL/Content-Type 表明应该是媒体，则不能放行
     lower_url = (url or "").split("?")[0].lower()
@@ -120,10 +211,13 @@ def validate_bytes(
     media_hint = (
         expected in IMAGE_EXTENSIONS
         or expected in VIDEO_EXTENSIONS
+        or expected in AUDIO_EXTENSIONS
         or url_ext in IMAGE_EXTENSIONS
         or url_ext in VIDEO_EXTENSIONS
+        or url_ext in AUDIO_EXTENSIONS
         or content.startswith("image/")
         or content.startswith("video/")
+        or content.startswith("audio/")
     )
     if media_hint:
         return False, "无法识别的媒体格式（可能是错误页或异常响应）", kind, None
@@ -195,6 +289,13 @@ def validate_file(path: str) -> tuple[bool, str]:
             return True, ""
         # 过小且无结束标记的 WebM 判定为损坏。
         return (True, "") if size >= 1024 else (False, "WebM 文件过小（可能下载截断）")
+    if kind == "mp3":
+        try:
+            with open(path, "rb") as f:
+                ok, reason = _validate_mp3(f.read())
+            return ok, reason
+        except OSError as e:
+            return False, f"无法读取文件: {e}"
     # 未知格式：过小文件几乎必然是截断/垃圾，已知格式的完整性检查见上
     if size < 32:
         return False, "文件过小（可能下载截断）"

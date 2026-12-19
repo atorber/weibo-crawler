@@ -42,6 +42,7 @@ from util.browser_cookie import (
     verify_cookie_string,
 )
 from util.chat import WeiboChatClient, is_group_id
+from util.chat import voice_directory
 from util.config import config_paths
 from util.http import risk_guard
 from util.passthrough import WeiboPassthroughProxy
@@ -1816,9 +1817,48 @@ def api_publish_posts():
     uid = ""
     screen_name = ""
     remote_error = None
-    items = history
+    items = [] if source == "following" else history
+    next_max_id = ""
+    has_more = False
 
-    if source != "local":
+    if source == "following":
+        max_id = (request.args.get("max_id") or "").strip()
+        if max_id and not (max_id.isascii() and max_id.isdigit()):
+            return (
+                jsonify(
+                    {
+                        "code": 400,
+                        "success": False,
+                        "message": "max_id 必须是数字游标",
+                        "data": {
+                            "items": [],
+                            "history": history,
+                            "source": source,
+                            "page": 1,
+                            "uid": "",
+                            "screen_name": "",
+                            "remote_error": "max_id 必须是数字游标",
+                            "next_max_id": "",
+                            "has_more": False,
+                        },
+                    }
+                ),
+                400,
+            )
+        pub = WeiboPublisher(project_root=BASE_DIR)
+        res = pub.list_following_posts(max_id=max_id, count=20)
+        if res.get("ok"):
+            items = res.get("items") or []
+            uid = res.get("uid") or ""
+            screen_name = res.get("screen_name") or ""
+            next_max_id = res.get("next_max_id") or ""
+            has_more = bool(res.get("has_more"))
+        else:
+            remote_error = res.get("msg") or "获取关注微博失败"
+            items = []
+            next_max_id = ""
+            has_more = False
+    elif source != "local":
         pub = WeiboPublisher(project_root=BASE_DIR)
         res = pub.list_my_posts(page=page)
         if res.get("ok"):
@@ -1840,10 +1880,88 @@ def api_publish_posts():
                 "uid": uid,
                 "screen_name": screen_name,
                 "remote_error": remote_error,
+                "next_max_id": next_max_id,
+                "has_more": has_more,
             },
         }
     )
 
+
+@app.route("/api/publish/longtext", methods=["GET"])
+def api_publish_longtext():
+    mid = (request.args.get("mid") or "").strip()
+    if not mid or not mid.isascii() or not mid.isdigit():
+        return jsonify({"code": 400, "success": False, "message": "微博 mid 格式无效"}), 400
+
+    res = WeiboPublisher(project_root=BASE_DIR).get_long_text(mid)
+    if not res.get("ok"):
+        return jsonify({"code": 502, "success": False, "message": res.get("msg") or "获取微博全文失败"}), 502
+
+    return jsonify(
+        {
+            "code": 200,
+            "success": True,
+            "message": "获取全文成功",
+            "data": {"mid": mid, "text": res.get("text") or ""},
+        }
+    )
+
+
+@app.route("/api/publish/following-users", methods=["GET"])
+def api_publish_following_users():
+    raw_page = (request.args.get("page") or "1").strip()
+    if not (raw_page.isascii() and raw_page.isdigit()) or int(raw_page) < 1:
+        return (
+            jsonify(
+                {
+                    "code": 400,
+                    "success": False,
+                    "message": "page 必须是正整数",
+                    "data": {
+                        "items": [],
+                        "page": 1,
+                        "has_more": False,
+                        "total_number": 0,
+                        "filtered": False,
+                    },
+                }
+            ),
+            400,
+        )
+    page = int(raw_page)
+    res = WeiboPublisher(project_root=BASE_DIR).list_following_users(page=page)
+    if not res.get("ok"):
+        return (
+            jsonify(
+                {
+                    "code": 502,
+                    "success": False,
+                    "message": res.get("msg") or "获取关注用户失败",
+                    "data": {
+                        "items": [],
+                        "page": page,
+                        "has_more": False,
+                        "total_number": 0,
+                        "filtered": False,
+                    },
+                }
+            ),
+            502,
+        )
+    return jsonify(
+        {
+            "code": 200,
+            "success": True,
+            "message": res.get("msg") or "获取关注用户成功",
+            "data": {
+                "items": res.get("items") or [],
+                "page": res.get("page") or page,
+                "has_more": bool(res.get("has_more")),
+                "total_number": int(res.get("total_number") or 0),
+                "filtered": bool(res.get("filtered")),
+            },
+        }
+    )
 
 @app.route("/api/publish/image_proxy", methods=["GET"])
 def api_publish_image_proxy():
@@ -2234,6 +2352,105 @@ def api_chat_messages():
             uid=uid, count=count, max_id=max_id, unfollow=unfollow
         )
     return _chat_response(client, res, status_code=200)
+
+
+@app.route("/api/chat/voices/directory", methods=["GET"])
+def api_chat_voices_directory():
+    local_page = voice_directory.is_local_directory_request(
+        request.remote_addr, request.headers.get("Origin"), request.host_url
+    )
+    data = voice_directory.directory_info(os.path.join(BASE_DIR, "weibo_data", "chat_voices"))
+    if not local_page:
+        # 路径可用于展示，但打开目录的能力只交给服务所在电脑的本机同源页面。
+        data["directory_token"] = ""
+    return jsonify({
+        "code": 200,
+        "data": data,
+        "message": (
+            "目录位于服务所在电脑；只能在该电脑本机同源页面打开"
+            if data["exists"] and not local_page
+            else "目录位于服务所在电脑"
+            if data["exists"]
+            else "服务所在电脑尚无语音目录，请先下载语音"
+        ),
+    })
+
+
+@app.route("/api/chat/voices/open-directory", methods=["POST"])
+def api_chat_voices_open_directory():
+    if not voice_directory.is_local_directory_request(
+        request.remote_addr, request.headers.get("Origin"), request.host_url
+    ):
+        return jsonify({"code": 403, "data": {"ok": False},
+                        "message": "只能从本机同源页面打开目录；打开的是服务所在电脑的目录"}), 403
+    payload = request.get_json(silent=True)
+    token = payload.get("directory_token") if isinstance(payload, dict) else None
+    try:
+        path = voice_directory.resolve_directory_token(token)
+    except ValueError as exc:
+        return jsonify({"code": 400, "data": {"ok": False}, "message": str(exc)}), 400
+    except FileNotFoundError as exc:
+        return jsonify({"code": 404, "data": {"ok": False}, "message": str(exc)}), 404
+    try:
+        voice_directory.open_directory(path)
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        logger.warning("Cannot open voice directory on server computer: %s", exc)
+        return jsonify({"code": 500, "data": {"ok": False, "path": path},
+                        "message": "无法在服务所在电脑打开目录：请确认该电脑有可用桌面和文件管理器，或手动打开目录"}), 500
+    return jsonify({"code": 200, "data": {"ok": True, "path": path},
+                    "message": "已请求在服务所在电脑打开语音目录"})
+
+
+@app.route("/api/chat/voices/download", methods=["POST"])
+def api_chat_voices_download():
+    """Explicitly fetch one conversation page and download its voice messages."""
+    payload = request.get_json(silent=True) or {}
+    uid = str(payload.get("uid") or "").strip()
+    gid = str(payload.get("gid") or "").strip()
+    try:
+        count = int(payload.get("count") or 20)
+    except (ValueError, TypeError):
+        count = 20
+    try:
+        max_id = int(payload.get("max_id") or 0)
+    except (ValueError, TypeError):
+        max_id = 0
+    unfollow = _parse_bool_flag(payload.get("unfollow"), False)
+    folder_id = payload.get("folder_id")
+    output_dir = payload.get("output_dir")
+    if output_dir is not None:
+        output_dir = str(output_dir).strip() or None
+    target_gid = gid or (uid if is_group_id(uid) else "")
+    if not target_gid and not uid:
+        return (
+            jsonify(
+                {
+                    "code": 400,
+                    "data": {"ok": False, "items": [], "voice_message_count": 0},
+                    "message": "请提供联系人 uid 或群聊 gid",
+                    "passthrough": [],
+                }
+            ),
+            400,
+        )
+
+    client = _chat_client()
+    res = client.download_voice_messages(
+        uid="" if target_gid else uid,
+        gid=target_gid,
+        count=count,
+        max_id=max_id,
+        unfollow=unfollow,
+        folder_id=folder_id,
+        output_dir=output_dir,
+    )
+    if voice_directory.is_local_directory_request(
+        request.remote_addr, request.headers.get("Origin"), request.host_url
+    ):
+        voice_directory.add_download_directory_token(res)
+    else:
+        res.pop("directory_token", None)
+    return _chat_response(client, res)
 
 
 @app.route("/api/chat/send", methods=["POST"])

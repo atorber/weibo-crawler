@@ -146,7 +146,7 @@ python skills/weibo-viewer/scripts/weibo_ctl.py publish delete --mid 53670678324
 ---
 
 ### 8. Weibo Direct Messages & Group Chats (WebIM)
-Use when checking WebIM auth status, listing contacts or group chats, reading conversation history, sending text/image/file messages, recalling messages (within 3 minutes), deleting messages/conversations, marking conversations as read, or calling any native `/webim/*` endpoint via `raw` (all built on top of the Mode 1 `/webim/*` pass-through: HTTP `/webim/*` when service is online, or in-process `WeiboPassthroughProxy.proxy_webim` when offline).
+Use when checking WebIM auth status, listing contacts or group chats, reading conversation history, listing or explicitly downloading voice messages, sending text/image/file messages, recalling messages (within 3 minutes), deleting messages/conversations, marking conversations as read, or calling any native `/webim/*` endpoint via `raw` (all built on top of the Mode 1 `/webim/*` pass-through: HTTP `/webim/*` when service is online, or in-process `WeiboPassthroughProxy.proxy_webim` when offline).
 
 > **Safety Gate**: Always ask the user for explicit confirmation of the recipient (`--uid` / `--gid`) and message content before sending (`send`), recalling (`recall`), or deleting (`delete`) a message or conversation. Prefer `--dry-run` for validation.
 
@@ -163,6 +163,14 @@ python skills/weibo-viewer/scripts/weibo_ctl.py chat contacts --unfollow
 python skills/weibo-viewer/scripts/weibo_ctl.py chat messages --uid 1669879400 --limit 20
 python skills/weibo-viewer/scripts/weibo_ctl.py chat messages --gid 4912345678901234 --limit 20
 
+# List voice messages only (read-only; history items carry is_voice/voice_ids/voice_urls)
+python skills/weibo-viewer/scripts/weibo_ctl.py chat voices --uid 1669879400 --limit 20
+python skills/weibo-viewer/scripts/weibo_ctl.py chat voices --gid 4912345678901234 --json
+
+# Explicitly download the MP3 files from one page of history (default: weibo_data/chat_voices/YYYYMMDD)
+python skills/weibo-viewer/scripts/weibo_ctl.py chat voices --uid 1669879400 --download
+python skills/weibo-viewer/scripts/weibo_ctl.py chat voices --uid 1669879400 --download --out "./voices"
+
 # Dry-run or send a 1-on-1 / group chat message (with optional image/file attachment)
 python skills/weibo-viewer/scripts/weibo_ctl.py chat send --uid 1669879400 --text "你好" --dry-run
 python skills/weibo-viewer/scripts/weibo_ctl.py chat send --uid 1669879400 --text "发送附件" --file ./pic.jpg
@@ -177,6 +185,8 @@ python skills/weibo-viewer/scripts/weibo_ctl.py chat read --uid 1669879400
 python skills/weibo-viewer/scripts/weibo_ctl.py chat raw --path query_primary_info.json
 python skills/weibo-viewer/scripts/weibo_ctl.py chat raw --path 2/direct_messages/contacts.json --param count=10
 ```
+
+> **Voice downloads**: `chat voices` only lists voice entries unless you add `--download`. Downloading needs a valid logged-in Weibo Cookie and an explicit user request. When the local service is online, the CLI calls `POST /api/chat/voices/download`, so the files (and a custom `--out`) are on the **service host**; in offline local mode files go to the local directory. Files are named `<voice_id>.mp3`; valid existing files are skipped, responses are checked for MP3 integrity, and one invocation reads only one page of history. Voice downloading covers private/group messages, not public Weibo posts, and does not transcribe audio.
 
 ---
 

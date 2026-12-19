@@ -29,6 +29,12 @@ import os
 import requests
 from requests.exceptions import RequestException
 
+from util.chat.weibo_voice import (
+    VOICE_TIMEOUT_SECONDS,
+    download_voice_file,
+    normalize_voice_url,
+    voice_metadata,
+)
 from util.passthrough.weibo_proxy import (
     PLACEHOLDER_COOKIES,
     WeiboPassthroughProxy,
@@ -169,6 +175,24 @@ class WeiboChatClient:
             except Exception:
                 return False
         return False
+
+    def _resolve_direct_cookie(self) -> str:
+        """Resolve a real Cookie for the direct /amrdata request, never the server's."""
+        cookie = str(self.cookie_str or "").strip()
+        if cookie and cookie not in PLACEHOLDER_COOKIES:
+            return cookie
+        if self.transport == "http":
+            return ""  # 服务端 Cookie 不会通过 HTTP 透传返回给客户端
+        if not self._ensure_cookie_present():
+            return ""
+        for candidate in (
+            str(getattr(self.proxy, "_cookie_str", "") or ""),
+            str(self.cookie_str or ""),
+        ):
+            candidate = candidate.strip()
+            if candidate and candidate not in PLACEHOLDER_COOKIES:
+                return candidate
+        return ""
 
     def _record_trace(self, method: str, subpath: str, status: int, upstream: str) -> None:
         self.trace.append(
@@ -646,8 +670,7 @@ class WeiboChatClient:
             mid = str(m.get("idstr") or m.get("id") or m.get("mid") or "")
             sender_id = str(m.get("sender_id") or sender.get("id") or "")
             recipient_id = str(m.get("recipient_id") or recipient.get("id") or "")
-            items.append(
-                {
+            item = {
                     "mid": mid,
                     "text": str(m.get("text") or m.get("content") or ""),
                     "created_at": _format_epoch_time(m.get("created_at") or m.get("time")),
@@ -670,7 +693,8 @@ class WeiboChatClient:
                     "fids": m.get("att_ids") or m.get("fids") or [],
                     "is_large_dm": bool(m.get("isLargeDm")),
                 }
-            )
+            item.update(voice_metadata(m, fallback_fids=item.get("fids")))
+            items.append(item)
 
         return {
             "ok": True,
@@ -737,8 +761,7 @@ class WeiboChatClient:
             )
             mid = str(m.get("id") or m.get("mid") or "")
             sender_id = str(m.get("from_uid") or from_user.get("id") or "")
-            items.append(
-                {
+            item = {
                     "mid": mid,
                     "text": str(m.get("content") or m.get("text") or ""),
                     "created_at": _format_epoch_time(m.get("time") or m.get("created_at")),
@@ -753,9 +776,10 @@ class WeiboChatClient:
                     "recipient_id": target_gid,
                     "recipient_uid": target_gid,
                     "media_type": int(m.get("media_type") or m.get("type") or 0),
-                    "fids": m.get("fids") or [],
+                    "fids": m.get("att_ids") or m.get("fids") or [],
                 }
-            )
+            item.update(voice_metadata(m, fallback_fids=item.get("fids")))
+            items.append(item)
 
         return {
             "ok": True,
@@ -767,6 +791,176 @@ class WeiboChatClient:
             "msg": f"获取到 {len(items)} 条群消息",
             "message": f"获取到 {len(items)} 条群消息",
             "raw": js,
+        }
+
+    def download_voice_messages(
+        self,
+        uid: str | int | None = None,
+        gid: str | int | None = None,
+        count: int = 20,
+        max_id: int | str = 0,
+        unfollow: bool = False,
+        folder_id: str | int | None = None,
+        output_dir: str | None = None,
+        *,
+        session_factory=None,
+        sleep_func=None,
+        max_try: int = 3,
+    ) -> dict:
+        """读取会话并下载其中的语音消息（仅显式调用，不自动抓取/转写）。"""
+        target_uid = str(uid or "").strip()
+        target_gid = str(gid or "").strip()
+        if target_uid and not target_gid and is_group_id(target_uid):
+            target_gid, target_uid = target_uid, ""
+        is_group = bool(target_gid)
+        target_id = target_gid or target_uid
+        base = {
+            "target_id": target_id,
+            "is_group": is_group,
+            "voice_message_count": 0,
+            "voice_file_count": 0,
+            "downloaded": 0,
+            "skipped": 0,
+            "failed": 0,
+            "items": [],
+        }
+        if not target_id:
+            msg_err = "缺少对方用户 uid 或群聊 gid"
+            return {**base, "ok": False, "msg": msg_err, "message": msg_err}
+        if is_group:
+            history = self.get_group_messages(
+                gid=target_gid, count=count, max_mid=max_id
+            )
+        else:
+            history = self.get_conversation(
+                uid=target_uid,
+                count=count,
+                max_id=max_id,
+                unfollow=unfollow,
+                folder_id=folder_id,
+            )
+        if not history.get("ok"):
+            msg_err = str(history.get("message") or history.get("msg") or "读取语音会话失败")
+            return {**base, "ok": False, "msg": msg_err, "message": msg_err}
+
+        try:
+            if output_dir is None or str(output_dir).strip() == "":
+                directory = os.path.join(
+                    self.project_root,
+                    "weibo_data",
+                    "chat_voices",
+                    datetime.now().strftime("%Y%m%d"),
+                )
+            else:
+                directory = os.path.abspath(os.fspath(output_dir))
+        except (TypeError, ValueError) as exc:
+            msg_err = f"无效的语音保存目录: {exc}"
+            return {**base, "ok": False, "output_dir": "", "msg": msg_err, "message": msg_err}
+        directory = str(directory)
+        voice_messages = [
+            m for m in (history.get("items") or []) if m.get("is_voice")
+        ]
+        base["voice_message_count"] = len(voice_messages)
+        base["output_dir"] = directory
+        if not voice_messages:
+            msg_ok = "未发现语音消息"
+            return {**base, "ok": True, "msg": msg_ok, "message": msg_ok}
+
+        items = []
+        targets = {}
+        failed = 0
+        for message in voice_messages:
+            mid = str(message.get("mid") or "")
+            message_urls = message.get("voice_urls") or []
+            accepted = 0
+            for raw_url in message_urls:
+                url = normalize_voice_url(raw_url)
+                if not url:
+                    continue
+                fid = url.split("/amrdata/", 1)[1].split("?", 1)[0]
+                entry = targets.get(fid)
+                if entry is None:
+                    entry = {"url": url, "mids": []}
+                    targets[fid] = entry
+                if mid and mid not in entry["mids"]:
+                    entry["mids"].append(mid)
+                accepted += 1
+            if not accepted:
+                failed += 1
+                items.append(
+                    {
+                        "voice_id": "",
+                        "status": "failed",
+                        "path": "",
+                        "size": 0,
+                        "attempts": 0,
+                        "error": "语音消息未提供可下载的音频地址",
+                        "mids": [mid] if mid else [],
+                    }
+                )
+        base["voice_file_count"] = len(targets)
+        cookie = self._resolve_direct_cookie()
+        if targets and not cookie:
+            msg_err = (
+                "当前客户端无法取得微博 Cookie，未发起语音下载；"
+                "请使用本地客户端或向在线服务的 /api/chat/voices/download 发起请求"
+            )
+            for fid, entry in targets.items():
+                items.append(
+                    {
+                        "voice_id": fid,
+                        "status": "failed",
+                        "path": "",
+                        "size": 0,
+                        "attempts": 0,
+                        "error": msg_err,
+                        "url": entry["url"],
+                        "mids": entry["mids"],
+                    }
+                )
+            base.update(
+                ok=False,
+                failed=failed + len(targets),
+                items=items,
+                msg=msg_err,
+                message=msg_err,
+            )
+            return base
+
+        downloaded = 0
+        skipped = 0
+        for fid, entry in targets.items():
+            result = download_voice_file(
+                fid,
+                directory,
+                cookie,
+                session_factory=session_factory,
+                sleep_func=sleep_func,
+                max_try=max_try,
+                timeout=VOICE_TIMEOUT_SECONDS,
+            )
+            status = result.get("status")
+            if status == "downloaded":
+                downloaded += 1
+            elif status == "skipped":
+                skipped += 1
+            else:
+                failed += 1
+            result.update({"url": entry["url"], "mids": entry["mids"]})
+            items.append(result)
+        summary = (
+            f"发现 {len(voice_messages)} 条语音消息（{len(targets)} 个音频文件）："
+            f"下载 {downloaded}，跳过 {skipped}，失败 {failed}"
+        )
+        return {
+            **base,
+            "ok": failed == 0,
+            "downloaded": downloaded,
+            "skipped": skipped,
+            "failed": failed,
+            "items": items,
+            "msg": summary,
+            "message": summary,
         }
 
     def get_full_message(

@@ -6,115 +6,146 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Weibo Crawler 控制台 - 微博数据采集管理系统</title>
   <link rel="icon" type="image/svg+xml" href="/static/img/logo.svg">
-  <link rel="stylesheet" href="/static/css/console.css?v=7">
+  <link rel="stylesheet" href="/static/css/console.css?v=19">
 </head>
 
 <body>
   <div class="app-container">
-    <!-- Left Sidebar -->
-    <aside class="app-sidebar">
+    <header class="app-topbar">
       <div class="brand-section">
         <img src="/static/img/logo.svg" alt="Logo" class="brand-logo">
         <div class="brand-title">Weibo Crawler</div>
         <div class="brand-badge">控制台</div>
       </div>
-
-      <ul class="nav-menu">
-        <li class="nav-section-title" style="margin-top: 4px;">🕷️ 爬虫任务与存档查询</li>
-        <li class="nav-item active" data-tab="dashboard">
-          <div class="nav-icon">📊</div>
-          <span>总览控制</span>
-        </li>
-        <li class="nav-item" data-tab="targets">
-          <div class="nav-icon">👥</div>
-          <span>目标管理</span>
-        </li>
-        <li class="nav-item" data-tab="settings">
-          <div class="nav-icon">⚙️</div>
-          <span>参数配置</span>
-        </li>
-        <li class="nav-item" data-tab="output">
-          <div class="nav-icon">📤</div>
-          <span>数据存储</span>
-        </li>
-        <li class="nav-item" data-tab="logs">
-          <div class="nav-icon">📜</div>
-          <span>实时日志</span>
-        </li>
-        <li class="nav-item" data-tab="data">
-          <div class="nav-icon">🗄️</div>
-          <span>数据预览</span>
-        </li>
-
-        <li class="nav-section-title">🔌 透传网关与微博客户端</li>
-        <li class="nav-item" data-tab="publish">
-          <div class="nav-icon">✍️</div>
-          <span>发布管理</span>
-        </li>
-        <li class="nav-item" data-tab="chat">
-          <div class="nav-icon">💬</div>
-          <span>私信管理</span>
-        </li>
-        <li class="nav-item" data-tab="api">
-          <div class="nav-icon">🔌</div>
-          <span>透传与 API</span>
-        </li>
-
-        <li class="nav-section-title">资源与社区</li>
-        <li>
-          <a href="https://atorber.github.io/weibo-crawler/" target="_blank" rel="noopener noreferrer" class="nav-item-link" title="访问 Weibo Crawler 官方在线文档">
-            <div class="nav-icon">📖</div>
-            <span>官网文档</span>
-            <span class="nav-ext-tag">Docs ↗</span>
-          </a>
-        </li>
-        <li>
-          <a href="https://github.com/atorber/weibo-crawler" target="_blank" rel="noopener noreferrer" class="nav-item-link" title="访问 GitHub 开源项目仓库">
-            <div class="nav-icon">
-              <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor">
-                <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
-              </svg>
-            </div>
-            <span>GitHub 项目</span>
-            <span class="nav-ext-tag">v3.0 ↗</span>
-          </a>
-        </li>
-      </ul>
-
-      <div class="sidebar-footer">
+      <nav class="top-nav" aria-label="控制台主导航">
+        <button type="button" class="top-nav-group active" data-nav-group="crawler" aria-controls="sidebar-crawler" aria-expanded="true">
+          <span aria-hidden="true">🕷️</span>
+          <span>爬虫任务与存档查询</span>
+        </button>
+        <button type="button" class="top-nav-group" data-nav-group="gateway" aria-controls="sidebar-gateway" aria-expanded="false">
+          <span aria-hidden="true">🔌</span>
+          <span>透传网关</span>
+        </button>
+        <button type="button" class="top-nav-group" data-nav-group="weibo-client" aria-controls="sidebar-weibo-client" aria-expanded="false">
+          <span aria-hidden="true">💬</span>
+          <span>微博客户端</span>
+        </button>
+        <a href="https://atorber.github.io/weibo-crawler/" target="_blank" rel="noopener noreferrer" class="top-nav-link" title="访问 Weibo Crawler 官方在线文档">
+          <span class="nav-icon" aria-hidden="true">📖</span>
+          <span>官网文档</span>
+          <span class="nav-ext-tag">Docs ↗</span>
+        </a>
+        <a href="https://github.com/atorber/weibo-crawler" target="_blank" rel="noopener noreferrer" class="top-nav-link" title="访问 GitHub 开源项目仓库">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor">
+              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
+            </svg>
+          </span>
+          <span>GitHub 项目</span>
+          <span class="nav-ext-tag">v3.0 ↗</span>
+        </a>
+      </nav>
+      <div class="topbar-controls">
         <div class="status-indicator-pill">
           <div class="radar-dot" id="sidebar-radar"></div>
           <span id="sidebar-status-text">空闲中</span>
         </div>
-        <button class="btn-icon" id="theme-toggle-btn" title="切换明亮/暗黑模式">🌓</button>
+        <button type="button" class="btn-icon" aria-label="切换明亮/暗黑模式" id="theme-toggle-btn" title="切换明亮/暗黑模式">🌓</button>
       </div>
-    </aside>
+    </header>
 
-    <!-- Main Content -->
-    <main class="app-main">
-      <!-- Top Navigation Header -->
+    <div class="app-workspace">
+      <!-- Left Sidebar: submenus of the selected top-level group -->
+      <aside class="app-sidebar">
+        <nav class="sidebar-nav" aria-label="当前分区子菜单">
+          <div class="sidebar-group" id="sidebar-crawler" data-nav-group="crawler">
+            <p class="sidebar-group-title">爬虫任务与存档查询</p>
+            <ul class="nav-menu">
+              <li>
+                <a class="nav-item active" data-tab="dashboard" href="/" aria-current="page">
+                  <span class="nav-icon" aria-hidden="true">📊</span>
+                  <span>总览控制</span>
+                </a>
+              </li>
+              <li>
+                <a class="nav-item" data-tab="targets" href="/targets">
+                  <span class="nav-icon" aria-hidden="true">👥</span>
+                  <span>目标管理</span>
+                </a>
+              </li>
+              <li>
+                <a class="nav-item" data-tab="settings" href="/settings">
+                  <span class="nav-icon" aria-hidden="true">⚙️</span>
+                  <span>参数配置</span>
+                </a>
+              </li>
+              <li>
+                <a class="nav-item" data-tab="output" href="/output">
+                  <span class="nav-icon" aria-hidden="true">📤</span>
+                  <span>数据存储</span>
+                </a>
+              </li>
+              <li>
+                <a class="nav-item" data-tab="logs" href="/logs">
+                  <span class="nav-icon" aria-hidden="true">📜</span>
+                  <span>实时日志</span>
+                </a>
+              </li>
+              <li>
+                <a class="nav-item" data-tab="data" href="/data">
+                  <span class="nav-icon" aria-hidden="true">🗄️</span>
+                  <span>数据预览</span>
+                </a>
+              </li>
+            </ul>
+          </div>
+
+          <div class="sidebar-group" id="sidebar-gateway" data-nav-group="gateway" hidden>
+            <p class="sidebar-group-title">透传网关</p>
+            <ul class="nav-menu">
+              <li>
+                <a class="nav-item" data-tab="api" href="/api-docs">
+                  <span class="nav-icon" aria-hidden="true">🔌</span>
+                  <span>透传与 API</span>
+                </a>
+              </li>
+            </ul>
+          </div>
+
+          <div class="sidebar-group" id="sidebar-weibo-client" data-nav-group="weibo-client" hidden>
+            <p class="sidebar-group-title">微博客户端</p>
+            <ul class="nav-menu">
+              <li>
+                <a class="nav-item" data-tab="following" href="/following">
+                  <span class="nav-icon" aria-hidden="true">👥</span>
+                  <span>全部关注</span>
+                </a>
+              </li>
+              <li>
+                <a class="nav-item" data-tab="publish" href="/publish">
+                  <span class="nav-icon" aria-hidden="true">✍️</span>
+                  <span>我的微博</span>
+                </a>
+              </li>
+              <li>
+                <a class="nav-item" data-tab="chat" href="/chat">
+                  <span class="nav-icon" aria-hidden="true">💬</span>
+                  <span>私信</span>
+                </a>
+              </li>
+            </ul>
+          </div>
+        </nav>
+      </aside>
+
+      <main class="app-main">
+      <!-- Current Page and Crawler Actions -->
       <header class="top-header">
         <div class="header-left">
           <h1 id="page-title">总览控制</h1>
           <p id="page-subtitle">监控爬虫实时运行状态与全局任务调度</p>
         </div>
-        <div class="header-right-zone">
-          <div class="header-external-links">
-            <a href="https://atorber.github.io/weibo-crawler/" target="_blank" rel="noopener noreferrer" class="header-link-btn" title="查看 Weibo Crawler 官方在线文档">
-              <span class="header-link-icon">📖</span>
-              <span>官网文档</span>
-            </a>
-            <a href="https://github.com/atorber/weibo-crawler" target="_blank" rel="noopener noreferrer" class="header-link-btn" title="访问 GitHub 开源项目仓库">
-              <span class="header-link-icon">
-                <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
-                  <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
-                </svg>
-              </span>
-              <span>GitHub</span>
-            </a>
-          </div>
-          <div class="header-divider-v"></div>
-          <div class="header-actions">
+        <div class="header-actions">
             <button class="btn btn-primary" id="btn-quick-start" title="【全局快捷】在后台启动微博数据采集进程 (weibo.py)，读取最新目标与配置开始抓取">
               <span>▶</span> 启动爬虫
             </button>
@@ -124,7 +155,6 @@
             <button class="btn btn-secondary" id="btn-quick-restart" title="【全局快捷】终止当前抓取并重新拉起爬虫进程，使最新修改的配置立即生效">
               <span>🔄</span> 重启爬虫
             </button>
-          </div>
         </div>
       </header>
 
@@ -279,247 +309,205 @@
         </div>
       </section>
 
-      <!-- VIEW 1B: Publish & Post Management -->
+      <!-- VIEW 1B: Weibo Client / My Weibo -->
       <section class="page-view" id="view-publish">
-        <!-- Auth Status Bar -->
-        <div class="content-box" style="margin-bottom: 22px;">
-          <div class="content-box-header">
-            <div>
-              <h3 style="font-size: 1.05rem; font-weight: 700;">weibo.com 发布权限校验</h3>
-              <p style="font-size: 0.8rem; color: var(--text-dim); margin-top: 4px;">
-                发布/编辑/改可见性/删帖需要个人登录态（含 SUB 与 XSRF-TOKEN）
-              </p>
-            </div>
-            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-              <button class="btn btn-secondary btn-sm" id="btn-publish-open-cookie">🔑 更新 Cookie</button>
-              <button class="btn btn-primary btn-sm" id="btn-publish-refresh-status">🔍 刷新登录态</button>
-            </div>
+        <div class="wb-client-layout">
+          <div class="wb-client-main">
+            <section class="wb-composer-card" aria-label="发微博">
+              <div class="wb-avatar wb-avatar-self" aria-hidden="true">微</div>
+              <div class="wb-composer-body">
+                <label class="wb-sr-only" for="publish-content">微博正文</label>
+                <textarea class="wb-composer-input" id="publish-content" rows="4" placeholder="分享新鲜事…"></textarea>
+                <div class="publish-pic-grid wb-pic-grid" id="publish-pic-grid"></div>
+                <div class="wb-composer-tools">
+                  <div class="wb-composer-tools-left">
+                    <input type="file" id="publish-image-input" multiple accept="image/*" style="display: none;">
+                    <button type="button" class="wb-tool-btn" id="btn-publish-pick-images" title="添加图片">
+                      ▧ 图片
+                    </button>
+                    <span class="wb-tool-count" id="publish-pic-count">0 / 18</span>
+                    <button type="button" class="wb-tool-btn publish-insert-chip" data-snippet="#话题# "># 话题</button>
+                    <button type="button" class="wb-tool-btn publish-insert-chip" data-snippet="@">@ 提及</button>
+                  </div>
+                  <div class="wb-composer-tools-right">
+                    <label class="wb-sr-only" for="publish-visible">可见范围</label>
+                    <select class="wb-visibility-select" id="publish-visible" aria-label="可见范围">
+                      <option value="1" selected>仅自己可见</option>
+                      <option value="0">公开</option>
+                      <option value="6">好友圈</option>
+                      <option value="10">粉丝可见</option>
+                      <option value="5">群可见</option>
+                    </select>
+                    <span class="wb-char-count" id="publish-char-count">0 字</span>
+                    <button type="button" class="btn btn-primary wb-publish-btn" id="btn-publish-submit">发布</button>
+                  </div>
+                </div>
+                <div id="publish-result-box" class="publish-result-box" style="display: none;" role="status" aria-live="polite"></div>
+              </div>
+            </section>
+
+            <section class="wb-feed-card" aria-label="微博信息流">
+              <div class="wb-feed-header">
+                <div class="wb-feed-heading">
+                  <h3 id="publish-posts-title">我的微博</h3>
+                  <p id="publish-posts-hint">发过的微博和发布记录都在这里</p>
+                </div>
+                <div class="wb-feed-tabs" role="group" aria-label="微博来源">
+                  <button type="button" class="wb-feed-tab active" id="btn-posts-remote" aria-pressed="true">全部微博</button>
+                  <button type="button" class="wb-feed-tab" id="btn-posts-local" aria-pressed="false">发布记录</button>
+                </div>
+                <button type="button" class="wb-icon-btn" id="btn-posts-refresh" title="刷新微博" aria-label="刷新微博">↻</button>
+              </div>
+              <div id="publish-posts-list" class="publish-posts-list wb-post-list">
+                <div class="wb-empty-state">正在加载微博…</div>
+              </div>
+              <div class="wb-pagination">
+                <button type="button" class="wb-page-btn" id="btn-posts-prev">上一页</button>
+                <span id="publish-posts-page">第 1 页</span>
+                <button type="button" class="wb-page-btn" id="btn-posts-next">下一页</button>
+              </div>
+            </section>
           </div>
-          <div style="padding: 16px 24px;">
-            <div class="publish-auth-bar" id="publish-auth-banner">
-              <span id="publish-auth-text">正在检查 weibo.com 登录态...</span>
+
+          <aside class="wb-client-aside" aria-label="账号与发布状态">
+            <div class="wb-account-card">
+              <div class="wb-account-avatar" id="publish-account-avatar" aria-hidden="true">微</div>
+              <div class="wb-account-info">
+                <strong id="publish-account-name">微博账号</strong>
+                <span id="publish-account-handle">正在检查登录状态…</span>
+              </div>
             </div>
-          </div>
+            <div class="wb-status-card">
+              <h3>发布状态</h3>
+              <div class="publish-auth-bar" id="publish-auth-banner">
+                <span id="publish-auth-text">正在检查登录状态…</span>
+              </div>
+              <div class="wb-status-actions">
+                <button type="button" class="wb-tool-btn" id="btn-publish-refresh-status">刷新状态</button>
+                <button type="button" class="wb-tool-btn wb-tool-btn-accent" id="btn-publish-open-cookie">更新 Cookie</button>
+              </div>
+            </div>
+            <p class="wb-aside-note">发布、编辑和删除微博需要使用已登录的微博账号。其他管理工具仍可在左侧菜单中找到。</p>
+          </aside>
         </div>
+      </section>
 
-        <!-- Composer Card -->
-        <div class="content-box" style="margin-bottom: 24px;">
-          <div class="content-box-header">
-            <div>
-              <h3 style="font-size: 1.05rem; font-weight: 700;">✍️ 撰写与发布新微博</h3>
-              <p style="font-size: 0.8rem; color: var(--text-dim); margin-top: 4px;">
-                支持纯文字、最多 18 张多图上传、可见范围控制及 10 分钟后定时发布
-              </p>
+      <!-- VIEW 1.9: Weibo Client / Following -->
+      <section class="page-view" id="view-following">
+        <div class="wb-client-layout wb-following-layout">
+          <aside class="wb-follow-users-card" aria-label="已关注的微博用户">
+            <div class="wb-follow-users-head">
+              <h3>已关注的微博用户</h3>
+              <button type="button" class="wb-icon-btn" id="btn-following-users-refresh" title="刷新关注用户" aria-label="刷新关注用户">↻</button>
             </div>
-            <div style="display: flex; gap: 8px; align-items: center;">
-              <button type="button" class="btn btn-secondary btn-sm publish-insert-chip" data-snippet="#话题# "># 插入话题</button>
-              <button type="button" class="btn btn-secondary btn-sm publish-insert-chip" data-snippet="@">@ 提及用户</button>
+            <p class="wb-follow-users-count" id="following-users-count">正在读取…</p>
+            <div id="following-users-list" class="wb-follow-users-list" aria-busy="false">
+              <div class="wb-empty-state">正在加载关注用户…</div>
             </div>
-          </div>
-          <div style="padding: 20px 24px;">
-            <div class="form-group" style="margin-bottom: 14px;">
-              <textarea class="form-control" id="publish-content" rows="5"
-                placeholder="分享新鲜事... 支持 #话题# 与 @用户名"></textarea>
-              <div style="display: flex; justify-content: space-between; margin-top: 6px; font-size: 0.78rem; color: var(--text-dim);">
-                <span>提示：建议测试阶段先保持「仅自己可见 (1)」</span>
-                <span id="publish-char-count">0 字</span>
+            <p class="wb-follow-users-note" id="following-users-note" hidden>微博可能隐藏了部分账号</p>
+            <button type="button" class="wb-page-btn wb-follow-users-more" id="btn-following-users-more" hidden>加载更多</button>
+          </aside>
+          <div class="wb-client-main">
+            <section class="wb-feed-card" aria-label="全部关注">
+              <div class="wb-feed-header">
+                <div class="wb-feed-heading">
+                  <h3>全部关注</h3>
+                  <p id="following-posts-hint">我关注账号的最新微博</p>
+                </div>
+                <button type="button" class="wb-icon-btn" id="btn-following-refresh" title="刷新关注动态" aria-label="刷新关注动态">↻</button>
               </div>
-            </div>
-
-            <!-- Images Uploader -->
-            <div style="margin-bottom: 18px;">
-              <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap;">
-                <input type="file" id="publish-image-input" multiple accept="image/*" style="display: none;">
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-publish-pick-images">🖼️ 上传配图</button>
-                <span style="font-size: 0.8rem; color: var(--text-muted);" id="publish-pic-count">已传 0 / 18 张</span>
+              <div id="following-posts-list" class="publish-posts-list wb-post-list" aria-busy="false">
+                <div class="wb-empty-state">正在加载关注动态…</div>
               </div>
-              <div class="publish-pic-grid" id="publish-pic-grid"></div>
-            </div>
-
-            <!-- Publish Options Row -->
-            <div class="publish-options-row">
-              <div class="publish-option-item">
-                <label class="form-label" style="margin-bottom: 6px;">可见范围 (visible)</label>
-                <select class="form-control" id="publish-visible" style="min-width: 180px;">
-                  <option value="1" selected>仅自己可见 (1)</option>
-                  <option value="0">公开 (0)</option>
-                  <option value="6">好友圈 (6)</option>
-                  <option value="10">粉丝可见 (10)</option>
-                  <option value="5">群可见 (5)</option>
-                </select>
+              <div class="wb-pagination">
+                <button type="button" class="wb-page-btn" id="btn-following-prev" disabled>上一页</button>
+                <span id="following-posts-page">第 1 页</span>
+                <button type="button" class="wb-page-btn" id="btn-following-next" disabled>下一页</button>
               </div>
-              <div class="publish-option-item">
-                <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer; margin-bottom: 6px;">
-                  <input type="checkbox" id="publish-schedule-enabled">
-                  <span>⏰ 定时发布（需晚于当前 10 分钟）</span>
-                </label>
-                <input type="datetime-local" class="form-control" id="publish-schedule-time" disabled style="min-width: 220px;">
-              </div>
-              <div style="display: flex; gap: 10px; align-items: flex-end; margin-left: auto;">
-                <button type="button" class="btn btn-secondary" id="btn-publish-dry-run">🧪 干跑校验</button>
-                <button type="button" class="btn btn-primary" id="btn-publish-submit">🚀 发布微博</button>
-              </div>
-            </div>
-
-            <div id="publish-result-box" class="publish-result-box" style="display: none;"></div>
-          </div>
-        </div>
-
-        <!-- Posts Management Card -->
-        <div class="content-box">
-          <div class="content-box-header">
-            <div>
-              <h3 style="font-size: 1.05rem; font-weight: 700;">🗂️ 我的微博与发布记录管理</h3>
-              <p style="font-size: 0.8rem; color: var(--text-dim); margin-top: 4px;" id="publish-posts-hint">
-                支持实时查看账号微博、修改可见性、在线编辑正文及删除微博
-              </p>
-            </div>
-            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-              <button class="btn btn-primary btn-sm" id="btn-posts-remote">🌐 账号实时微博</button>
-              <button class="btn btn-secondary btn-sm" id="btn-posts-local">📝 控制台历史</button>
-              <button class="btn btn-secondary btn-sm" id="btn-posts-refresh">🔄 刷新</button>
-            </div>
-          </div>
-          <div style="padding: 18px 24px;">
-            <div id="publish-posts-list" class="publish-posts-list">
-              <div style="text-align: center; color: var(--text-dim); padding: 36px;">点击刷新或切换到此页自动加载...</div>
-            </div>
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-subtle);">
-              <button class="btn btn-secondary btn-sm" id="btn-posts-prev">上一页</button>
-              <span style="font-size: 0.85rem; color: var(--text-muted);" id="publish-posts-page">第 1 页</span>
-              <button class="btn btn-secondary btn-sm" id="btn-posts-next">下一页</button>
-            </div>
+            </section>
           </div>
         </div>
       </section>
 
-      <!-- VIEW 1.8: Direct Message & Group Chat Center -->
+      <!-- VIEW 1.8: Direct Messages -->
       <section class="page-view" id="view-chat">
-        <div class="content-box" style="margin-bottom: 16px;">
-          <div class="content-box-header" style="padding: 14px 20px;">
-            <div>
-              <h3 style="font-size: 1.02rem; font-weight: 700;">💬 微博私信与群聊工作台 (WebIM)</h3>
-              <p style="font-size: 0.8rem; color: var(--text-dim); margin-top: 4px;">
-                对接 api.weibo.com/chat 原生 WebIM 协议：支持联系人/群聊列表、历史记录拉取、文字与图片/文件发送、消息撤回、删除及一键已读
-              </p>
+        <div class="wb-chat-shell">
+          <div class="wb-chat-statusbar">
+            <div class="wb-chat-status-copy">
+              <strong>私信</strong>
+              <div id="chat-auth-bar" class="publish-auth-bar"><span>正在检查私信登录状态…</span></div>
             </div>
-            <div style="display: flex; gap: 10px; align-items: center;">
-              <button class="btn btn-secondary btn-sm" id="btn-chat-check-auth">🔍 校验登录态</button>
-              <button class="btn btn-secondary btn-sm" id="btn-chat-refresh-contacts">🔄 刷新会话</button>
-            </div>
-          </div>
-          <div style="padding: 0 20px 14px;">
-            <div id="chat-auth-bar" class="publish-auth-bar" style="margin-bottom: 0;">
-              <span>正在检查微博私信 WebIM 登录状态...</span>
-            </div>
-            <div id="chat-passthrough-trace" class="chat-passthrough-trace" title="本页所有操作均经由 /webim/* 原生透传接口转发至 api.weibo.com">
-              🔌 透传链路：尚无请求
-            </div>
-          </div>
-        </div>
-
-        <div class="chat-workspace-grid">
-          <!-- Left: Contacts & Search -->
-          <div class="content-box chat-contacts-panel">
-            <div style="padding: 14px 16px; border-bottom: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 10px;">
-              <div style="display: flex; gap: 6px;">
-                <button class="btn btn-primary btn-sm" id="btn-chat-box-normal" style="flex: 1;">👥 全部会话</button>
-                <button class="btn btn-secondary btn-sm" id="btn-chat-box-unfollow" style="flex: 1;">📥 未关注人私信</button>
-              </div>
-              <div style="display: flex; gap: 6px;">
-                <input type="text" class="form-control" id="chat-search-input" placeholder="搜索联系人或群聊..." style="padding: 6px 10px; font-size: 0.83rem;">
-                <button class="btn btn-secondary btn-sm" id="btn-chat-search">🔍</button>
-              </div>
-              <div style="display: flex; gap: 6px; align-items: center;">
-                <input type="text" class="form-control" id="chat-manual-target" placeholder="直接输入 UID 或群号 GID..." style="padding: 6px 10px; font-size: 0.82rem;">
-                <button class="btn btn-secondary btn-sm" id="btn-chat-open-target">打开</button>
-              </div>
-            </div>
-            <div id="chat-contacts-list" class="chat-contacts-list">
-              <div style="text-align: center; color: var(--text-dim); padding: 32px 14px; font-size: 0.85rem;">加载会话列表中...</div>
+            <div class="wb-chat-status-actions">
+              <button type="button" class="wb-tool-btn" id="btn-chat-check-auth">刷新状态</button>
+              <button type="button" class="wb-tool-btn" id="btn-chat-refresh-contacts">刷新会话</button>
             </div>
           </div>
 
-          <!-- Right: Conversation & Composer -->
-          <div class="content-box chat-conversation-panel">
-            <div class="content-box-header" style="padding: 14px 20px;">
-              <div>
-                <h4 style="font-size: 0.98rem; font-weight: 700;" id="chat-active-title">请选择左侧会话或输入目标 UID / GID</h4>
-                <div style="font-size: 0.78rem; color: var(--text-dim); margin-top: 2px;" id="chat-active-subtitle">支持单聊 (UID &lt; 15 位) 与群聊 (GID &ge; 15 位)</div>
+          <div class="chat-workspace-grid wb-chat-workspace">
+            <div class="content-box chat-contacts-panel wb-chat-card">
+              <div class="wb-chat-contacts-top">
+                <div class="wb-chat-segment" role="group" aria-label="会话类型">
+                  <button type="button" class="wb-segment-btn active" id="btn-chat-box-normal" aria-pressed="true">全部</button>
+                  <button type="button" class="wb-segment-btn" id="btn-chat-box-unfollow" aria-pressed="false">未关注</button>
+                </div>
+                <div class="wb-chat-search-row">
+                  <input type="text" class="wb-chat-input" id="chat-search-input" placeholder="搜索联系人或群聊" aria-label="搜索联系人或群聊">
+                  <button type="button" class="wb-tool-btn wb-chat-search-btn" id="btn-chat-search">搜索</button>
+                </div>
+                <div class="wb-chat-manual-row">
+                  <input type="text" class="wb-chat-input" id="chat-manual-target" placeholder="输入 UID 或群号 GID" aria-label="UID 或群号 GID">
+                  <button type="button" class="wb-tool-btn wb-tool-btn-compact" id="btn-chat-open-target">打开</button>
+                </div>
               </div>
-              <div style="display: flex; gap: 8px; align-items: center;">
-                <button class="btn btn-secondary btn-sm" id="btn-chat-mark-read" disabled>✅ 标记已读</button>
-                <button class="btn btn-secondary btn-sm" id="btn-chat-delete-conv" disabled>🗑️ 删除会话</button>
-                <button class="btn btn-secondary btn-sm" id="btn-chat-refresh-msgs" disabled>🔄 刷新消息</button>
+              <div id="chat-contacts-list" class="chat-contacts-list">
+                <div class="wb-empty-state">正在加载会话…</div>
               </div>
             </div>
 
-            <div id="chat-messages-box" class="chat-messages-box">
-              <div style="text-align: center; color: var(--text-dim); padding: 60px 20px; font-size: 0.88rem;">
-                👈 从左侧列表点击任意联系人/群聊即可查看私信对话并发送消息
+            <div class="content-box chat-conversation-panel wb-chat-card">
+              <div class="wb-chat-conversation-head">
+                <div class="wb-chat-title-wrap">
+                  <h3 id="chat-active-title">选择会话</h3>
+                  <p id="chat-active-subtitle">从左侧选择联系人或群聊</p>
+                </div>
+                <div class="wb-chat-conversation-actions">
+                  <button type="button" class="wb-icon-btn" id="btn-chat-refresh-msgs" disabled title="刷新消息" aria-label="刷新消息">↻</button>
+                  <button type="button" class="wb-tool-btn" id="btn-chat-mark-read" disabled>标记已读</button>
+                  <button type="button" class="wb-tool-btn" id="btn-chat-delete-conv" disabled>删除</button>
+                </div>
               </div>
-            </div>
 
-            <div class="chat-composer">
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; flex-wrap: wrap;">
-                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <div class="chat-voice-toolbar">
+                <label class="chat-voice-filter"><input type="checkbox" id="chat-voices-only"> 只看语音</label>
+                <span id="chat-voice-count" class="chat-voice-hint">选择会话后查看最近 30 条消息中的语音</span>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-chat-download-voices" disabled>下载本页语音</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-chat-open-voice-dir" disabled>打开音频目录</button>
+                <div class="chat-voice-location">
+                  <span>存放目录（运行服务的电脑）：</span><span id="chat-voice-directory">正在读取…</span>
+                </div>
+                <div id="chat-voice-result" class="chat-voice-result" role="status" aria-live="polite" hidden></div>
+              </div>
+
+              <div id="chat-messages-box" class="chat-messages-box">
+                <div class="wb-empty-state">选择左侧会话，查看对话</div>
+              </div>
+
+              <div class="chat-composer">
+                <div class="wb-chat-attachment-row">
                   <input type="file" id="chat-file-input" style="display: none;">
-                  <button type="button" class="btn btn-secondary btn-sm" id="btn-chat-pick-file">📎 添加图片/附件</button>
+                  <button type="button" class="wb-tool-btn" id="btn-chat-pick-file">添加图片或附件</button>
                   <span id="chat-file-badge" style="font-size: 0.8rem; color: var(--accent-cyan); display: none;"></span>
-                  <button type="button" class="btn btn-secondary btn-sm" id="btn-chat-clear-file" style="display: none; padding: 2px 8px;">✕</button>
+                  <button type="button" class="wb-tool-btn wb-tool-btn-compact" id="btn-chat-clear-file" style="display: none;">移除</button>
+                  <span class="wb-chat-shortcut">Ctrl / Cmd + Enter 发送</span>
                 </div>
-                <span style="font-size: 0.78rem; color: var(--text-dim);">发送后 3 分钟内支持撤回</span>
-              </div>
-              <textarea class="form-control" id="chat-input-text" rows="3" placeholder="输入私信或群聊内容... (Ctrl/Cmd + Enter 快捷发送)" style="margin-bottom: 10px;"></textarea>
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
-                <div id="chat-send-result" style="font-size: 0.82rem; color: var(--text-muted); flex: 1;"></div>
-                <div style="display: flex; gap: 8px;">
-                  <button type="button" class="btn btn-secondary btn-sm" id="btn-chat-dry-run">🧪 干跑校验</button>
-                  <button type="button" class="btn btn-primary btn-sm" id="btn-chat-send">🚀 发送私信</button>
+                <label class="wb-sr-only" for="chat-input-text">私信内容</label>
+                <textarea class="form-control wb-chat-textarea" id="chat-input-text" rows="3" placeholder="输入私信或群聊内容…"></textarea>
+                <div class="wb-chat-send-row">
+                  <div id="chat-send-result" class="wb-chat-send-result" role="status" aria-live="polite"></div>
+                  <button type="button" class="btn btn-primary wb-chat-send-btn" id="btn-chat-send">发送</button>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-
-        <!-- WebIM Native Pass-Through Debug Console (calls /webim/* directly) -->
-        <div class="content-box" style="margin-top: 16px;">
-          <div class="content-box-header" style="padding: 14px 20px;">
-            <div>
-              <h4 style="font-size: 0.98rem; font-weight: 700;">🧪 WebIM 原生透传调试台</h4>
-              <div style="font-size: 0.78rem; color: var(--text-dim); margin-top: 2px;">
-                浏览器直接请求本服务 <code>/webim/&lt;path&gt;</code>，等价于 <code>https://api.weibo.com/webim/&lt;path&gt;</code>（自动注入 Cookie、source=209678993、t、Referer）
-              </div>
-            </div>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-webim-raw-toggle">展开</button>
-          </div>
-          <div id="webim-raw-panel" style="display: none; padding: 14px 20px;">
-            <div style="display: grid; grid-template-columns: 110px 1fr; gap: 10px; margin-bottom: 10px;">
-              <select class="form-control" id="webim-raw-method">
-                <option value="GET">GET</option>
-                <option value="POST">POST</option>
-              </select>
-              <input type="text" class="form-control" id="webim-raw-path" list="webim-raw-presets" value="query_primary_info.json" placeholder="例如 2/direct_messages/contacts.json">
-              <datalist id="webim-raw-presets">
-                <option value="query_primary_info.json"></option>
-                <option value="2/direct_messages/contacts.json"></option>
-                <option value="2/direct_messages/public/contacts.json"></option>
-                <option value="2/direct_messages/conversation.json"></option>
-                <option value="2/direct_messages/messageboxsearch.json"></option>
-                <option value="2/direct_messages/new.json"></option>
-                <option value="2/direct_messages/recall.json"></option>
-                <option value="2/direct_messages/set_unread_count.json"></option>
-                <option value="groupchat/query_messages.json"></option>
-                <option value="groupchat/send_message.json"></option>
-              </datalist>
-            </div>
-            <label class="form-label" style="font-size: 0.8rem;">参数 (JSON 对象：GET 作为 Query，POST 作为表单)</label>
-            <textarea class="form-control" id="webim-raw-params" rows="3" style="font-family: monospace; font-size: 0.82rem;">{}</textarea>
-            <div style="display: flex; justify-content: space-between; align-items: center; margin: 10px 0;">
-              <span id="webim-raw-meta" style="font-size: 0.8rem; color: var(--text-dim);"></span>
-              <button type="button" class="btn btn-primary btn-sm" id="btn-webim-raw-send">⚡ 发送透传请求</button>
-            </div>
-            <pre id="webim-raw-output" class="chat-raw-output">// 响应将显示在这里</pre>
           </div>
         </div>
       </section>
@@ -1465,11 +1453,11 @@
             </table>
           </div>
 
-          <div
-            style="display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-top: 1px solid var(--border-subtle);">
-            <button class="btn btn-secondary btn-sm" id="btn-data-prev">上一页</button>
-            <span style="font-size: 0.85rem; color: var(--text-muted);" id="data-page-indicator">第 1 页</span>
-            <button class="btn btn-secondary btn-sm" id="btn-data-next">下一页</button>
+          <div class="data-pagination" id="data-pagination">
+            <button class="btn btn-secondary btn-sm" id="btn-data-prev" type="button">上一页</button>
+            <div class="data-page-numbers" id="data-page-numbers" aria-label="页码"></div>
+            <span class="data-page-indicator" id="data-page-indicator">第 1 页</span>
+            <button class="btn btn-secondary btn-sm" id="btn-data-next" type="button">下一页</button>
           </div>
         </div>
       </section>
@@ -2042,6 +2030,8 @@ POST /api/chat/read   -> { "uid": "1669879400" }</code></pre>
 
         </div>
       </section>
+      </main>
+    </div><!-- /.app-workspace -->
 
   <!-- Modal 1: Add User -->
   <div class="modal-overlay" id="modal-add-user">
@@ -2209,8 +2199,9 @@ POST /api/chat/read   -> { "uid": "1669879400" }</code></pre>
 
   <!-- Toast Container -->
   <div class="toast-container" id="toast-container"></div>
+  </div><!-- /.app-container -->
 
-  <script src="/static/js/console.js?v=10"></script>
+<script src="/static/js/console.js?v=22"></script>
 </body>
 
 </html>

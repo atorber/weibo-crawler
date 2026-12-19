@@ -47,6 +47,8 @@
   - [删除微博 (POST /api/publish/delete)](#87-删除微博)
   - [查询个人/控制台发布列表 (GET /api/publish/posts)](#88-查询个人控制台发布列表)
   - [微博图床防盗链图片代理 (GET /api/publish/image_proxy)](#89-微博图床防盗链图片代理)
+- [获取微博长文全文 (GET /api/publish/longtext)](#810-获取微博长文全文)
+- [获取已关注用户列表 (GET /api/publish/following-users)](#811-获取已关注用户列表)
 - [9. Weibo 原生接口透明透传 (Native Pass-Through Proxy)](#9-weibo-原生接口透明透传-native-pass-through-proxy)
   - [PC 网页端 AJAX 全量透传 (`weibo.com/ajax/*`)](#91-pc-网页端-ajax-全量透传-weibocomajax)
   - [图床原生上传透传 (`picupload.weibo.com/interface/*`)](#92-图床原生上传透传-picuploadweibocominterface)
@@ -111,8 +113,10 @@ python service.py --port 15001 --host 0.0.0.0
 | | `POST` | `/api/publish/edit` | 编辑已发布微博正文、图片或可见范围 |
 | | `POST` | `/api/publish/visibility` | 修改指定微博的可见范围（`0/1/5/6/10`） |
 | | `POST` | `/api/publish/delete` | 删除指定 `mid` 的微博 |
-| | `GET` | `/api/publish/posts` | 拉取当前账号远端微博列表与本地控制台发布历史 |
+| | `GET` | `/api/publish/posts` | 拉取当前账号远端微博、本地控制台发布历史，或我关注的全部微博（`source=following`，只读） |
 | | `GET` | `/api/publish/image_proxy` | 携带微博 `Referer` 代理拉取官方图床图片（防盗链兼容） |
+| | `GET` | `/api/publish/longtext` | 按需获取某条长微博的纯文本全文 |
+| | `GET` | `/api/publish/following-users` | 分页读取当前账号已关注的微博用户（只读） |
 | **原生透传** | `*` | `/ajax/<path:subpath>` | 1:1 透传 `https://weibo.com/ajax/<subpath>`（自动注入 Cookie/XSRF 与 403/过期重试） |
 | | `POST` | `/interface/upload.php` | 1:1 透传 `https://picupload.weibo.com/interface/upload.php`（自动补全 `cs`/`raw_md5`/`uid`，支持 `i.api.weibo.com` 容灾回退） |
 | | `POST` | `/interface/pic_upload.php` | 1:1 透传 `https://picupload.weibo.com/interface/pic_upload.php`（multipart `pic1` / `file` 或原始流） |
@@ -745,8 +749,16 @@ python service.py --port 15001 --host 0.0.0.0
 - **URL**: `/api/publish/posts`
 - **Method**: `GET`
 - **Query 参数**:
-  - `source`: `remote`（实时拉取个人主页微博，失败自动回退本地记录）或 `local`（仅查本地 `log/publish_history.json`）
-  - `page`: 页码（默认 `1`）
+  - `source`: `remote`（实时拉取个人主页微博，失败自动回退本地记录）、`local`（仅查本地 `log/publish_history.json`）或 `following`（我关注的全部微博，只读）
+  - `page`: 页码（默认 `1`）；`source=following` 时仅用于界面显示，翻页请传 `max_id`
+  - `max_id`: 仅 `source=following` 有效，上一页返回的 `next_max_id` 游标（必须是数字，首屏不传）
+- **响应 `data` 字段**:
+  - `items`: 当前来源的微博列表。`following` 时为只读卡片数据：`mid`、`created_at`、`text_raw`（纯文本，长文为截断预览）、`is_long_text`、`author{id,idstr,screen_name,avatar,verified}`、`pics[{pid,url,large_url}]`、`video{cover,url,duration}`（仅封面、网页播放链接与时长，不含视频直链）、`retweeted`（被转发微博的同结构数据，可为 `null`）、`reposts_count` / `comments_count` / `attitudes_count`、`url`（原博链接）；推广内容（`isAd`）会被过滤
+  - `history`: 本地控制台发布记录（始终返回）
+  - `source`、`page`、`uid`、`screen_name`
+  - `remote_error`: 远端读取失败原因；`following` 失败时 `items` 为空且不回退 `history`
+  - `next_max_id`、`has_more`: 仅 `following` 使用，`has_more=false` 或 `next_max_id` 为空表示没有更早的内容
+- **说明**: `following` 读取登录账号的关注时间线（`/ajax/feed/friendstimeline`），只读、不做任何写操作；`max_id` 不是数字时返回 HTTP `400`
 
 ### 8.9 微博图床防盗链图片代理
 
@@ -754,6 +766,49 @@ python service.py --port 15001 --host 0.0.0.0
 - **Method**: `GET`
 - **Query 参数**:
   - `url`: 仅限微博官方图床域名（`*.sinaimg.cn` / `*.weibocdn.com`），自动携带 `Referer: https://weibo.com/` 拉取图片流并做域名白名单与重定向 SSRF 校验。
+
+### 8.10 获取微博长文全文
+
+- **URL**: `/api/publish/longtext`
+- **Method**: `GET`
+- **Query 参数**:
+  - `mid`: 微博 `mid`（必须是数字）
+- **响应**: 成功 `200` `{"code":200,"success":true,"message":"获取全文成功","data":{"mid":"…","text":"纯文本全文"}}`；`mid` 非法返回 `400`；上游读取失败返回 `502`（`success=false`，`message` 为失败原因）
+- **说明**: 供控制台「全部关注」页面（`/following`，微博客户端左侧菜单）中的长微博按需展开全文；只返回纯文本，前端以 `textContent` 插入，不会解析 HTML
+
+### 8.11 获取已关注用户列表
+
+- **URL**: `/api/publish/following-users`
+- **Method**: `GET`
+- **Query 参数**:
+  - `page`: 页码，从 `1` 开始（默认 `1`，必须是正整数）
+- **响应**: 成功 `200`
+```json
+{
+  "code": 200,
+  "success": true,
+  "message": "获取关注用户成功",
+  "data": {
+    "items": [
+      {
+        "uid": "1234567890",
+        "screen_name": "昵称",
+        "avatar": "https://tvax3.sinaimg.cn/...",
+        "verified": false,
+        "follow_me": true,
+        "url": "https://weibo.com/u/1234567890"
+      }
+    ],
+    "page": 1,
+    "has_more": true,
+    "total_number": 342,
+    "filtered": false
+  }
+}
+```
+  `page` 不是正整数时返回 `400`（`message` 为「page 必须是正整数」）；上游读取失败返回 `502`（`success=false`）
+- **字段说明**: `items` 为当前账号已关注的用户（每页 20 个，页内去重）；`has_more` 表示还有下一页；`total_number` 是微博返回的关注总数；`filtered` 为 `true` 表示微博隐藏了部分账号，实际可读取的数量可能少于 `total_number`
+- **说明**: 只读接口，读取 `weibo.com` 登录账号的关注列表（`/ajax/friendships/friends`），不做任何写操作，也不返回 Cookie 等登录凭据
 
 ---
 
@@ -852,11 +907,28 @@ curl -X POST "http://127.0.0.1:15001/webim/2/direct_messages/new.json" \
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/chat/status` | 校验私信 WebIM 登录态与当前账号信息 | 无 |
 | `GET` | `/api/chat/contacts` | 获取或搜索私信联系人与群聊会话列表 | `count`, `cursor`, `unfollow=0\|1`, `include_group=0\|1`, `keyword` |
-| `GET` | `/api/chat/messages` | 获取单聊 (`uid`) 或群聊 (`gid`) 历史消息 | `uid`, `gid`, `count`, `max_id`, `unfollow=0\|1` |
+| `GET` | `/api/chat/messages` | 获取单聊 (`uid`) 或群聊 (`gid`) 历史消息（语音消息附带可识别元数据） | `uid`, `gid`, `count`, `max_id`, `unfollow=0\|1` |
+| `POST` | `/api/chat/voices/download` | 显式下载一页单聊或群聊历史中的语音消息到服务端目录 | JSON `{uid, gid, count=20, max_id=0, unfollow=false, folder_id, output_dir}`（`uid` 与 `gid` 二选一） |
+
+| `GET` | `/api/chat/voices/directory` | 查看服务所在电脑的语音目录；仅本机同源请求签发打开令牌 | 无 |
+| `POST` | `/api/chat/voices/open-directory` | 在服务所在电脑用系统文件管理器打开已授权目录 | JSON `{"directory_token": "..."}` |
 | `POST` | `/api/chat/send` | 发送单聊或群聊文字/图片/文件附件 | JSON `{uid, gid, text, file_path, at_all, dry_run}` 或 `multipart/form-data` (`file`) |
 | `POST` | `/api/chat/recall` | 撤回 3 分钟内发送的单聊或群聊消息 | `{"mid": "...", "gid": "..."}` |
 | `POST` | `/api/chat/delete` | 删除单条私信/群消息或删除整个会话 | `{"mid": "...", "uid": "...", "gid": "...", "unfollow": false}` |
 | `POST` | `/api/chat/read` | 标记单聊、群聊或未关注人私信箱为已读 | `{"uid": "...", "gid": "...", "unfollow": false}` |
+
+**私信语音**：`GET /api/chat/messages` 的每条消息增加 `is_voice`、`voice_ids`、`voice_urls`（只读取历史时不会下载音频）。识别依据是 WebIM 历史中的语音文本标记与附件 ID（兼容 `att_ids`/`fids` 和显式 `/amrdata/` 地址），不根据 `media_type` 数值猜测。CLI 可用 `chat voices --uid ...` 只列出语音。
+
+`POST /api/chat/voices/download` 默认保存到服务端的 `weibo_data/chat_voices/YYYYMMDD/<voice_id>.mp3`，`output_dir` 是服务端保存目录。只读取指定的一页历史（`count`/`max_id` 语义同 `/api/chat/messages`），不会拉取整个会话。响应 `data` 包含：
+
+- `voice_message_count`（语音消息条数）、`voice_file_count`（去重后的音频文件数）、`downloaded` / `skipped` / `failed`；
+- `items`：`{voice_id, status, path, size, attempts, error, mids, url}`，`status` 为 `downloaded` / `skipped` / `failed`，`mids` 是引用同一音频的消息 ID；未提供可用地址或无可用 Cookie 也记入 `failed`；
+- `ok`：全部成功或没有语音时为 `true`，否则为 `false`（HTTP 400，`code: 400`），`message` 给出汇总。
+ - `directory_token`（可选）：仅本机同源请求会获得；只有存在实际落盘且位于 `output_dir` 内的音频时签发，供打开该目录使用。
+
+音频由服务端用当前微博 Cookie 直连 `https://api.weibo.com/amrdata/<voice_id>?source=209678993`（不经过 `/webim/*` 透传，不跟随重定向，Cookie 不回显到错误或结果中）；响应须为 HTTP 200、大小不超过 32 MiB，并通过长度与 MP3 帧完整性校验，才以原子写入保存。若响应提供 `Content-Length`，它必须与实际字节数一致。已存在且校验通过的 `<voice_id>.mp3` 直接记为 `skipped`。该能力仅下载真实 MP3，不做转写，也不会在公开微博抓取时自动触发。
+
+**打开音频目录（服务所在电脑）**：控制台 `/chat` 私信页支持“只看语音”、显式“下载本页语音”和“打开音频目录”。`GET /api/chat/voices/directory` 返回 `data: {path, exists, directory_token}`；目录不存在时 `exists=false` 且不会创建目录。只有回环地址且 `Origin`（若存在）与 Host 同源的请求才会获得进程内签名的 `directory_token`；远端访问只得到 `path`/`exists` 展示，令牌为空。`POST /api/chat/voices/open-directory` 只接受本机同源请求与服务端签发且仍指向原目录的令牌，不接收任意路径；服务重启、目录被删除或解析目标改变后旧令牌失效（400/404）。Windows 用 `os.startfile`，macOS 用 `open`，Linux 有桌面会话时用 `xdg-open`，以参数列表调用且不经过 shell；成功仅表示已向服务所在电脑发起打开请求，无法唤起文件管理器时返回通用 500。
 
 ---
 

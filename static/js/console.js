@@ -5,6 +5,7 @@
 // Application State
 const state = {
   currentTab: 'dashboard',
+  navGroup: 'crawler',
   configMode: 'form', // 'form' or 'json'
   currentConfig: null,
   rawConfigText: '',
@@ -18,6 +19,25 @@ const state = {
   publishPics: [],
   publishPostsSource: 'remote',
   publishPostsPage: 1,
+  publishPostsLoading: false,
+  publishPostsRequest: 0,
+  followingPostsPage: 1,
+  followingPostsLoading: false,
+  followingPostsRequest: 0,
+  followingCursors: [''],
+  followingNextCursor: '',
+  followingHasMore: false,
+  followingLongText: {},
+  followingExpanded: {},
+  followingUsers: [],
+  followingUsersPage: 0,
+  followingUsersHasMore: false,
+  followingUsersTotal: 0,
+  followingUsersFiltered: false,
+  followingUsersLoading: false,
+  followingUsersRequest: 0,
+  followingUsersLoaded: false,
+  followingUsersError: '',
   publishStatus: null,
   chatStatus: null,
   chatContacts: [],
@@ -25,7 +45,16 @@ const state = {
   chatActiveTargetId: '',
   chatActiveTargetName: '',
   chatActiveIsGroup: false,
-  chatSelectedFile: null
+  chatSelectedFile: null,
+  chatMessages: [],
+  chatMessagesLoaded: false,
+  chatMessageRequest: 0,
+  chatVoicesOnly: false,
+  chatVoiceDownloading: false,
+  chatVoiceDirectory: null,
+  chatMessagesLoading: false,
+  chatContactsLoading: false,
+  chatContactsRequest: 0
 };
 
 // DOM Content Loaded Initializer
@@ -35,6 +64,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initModals();
   initControlButtons();
   initPublishCenter();
+  initFollowingCenter();
   initChatCenter();
   initConfigCenter();
   initUsersManager();
@@ -76,6 +106,44 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+// Refresh stability: a refresh keeps the content that is already on screen, and only a list
+// without content gets a fixed-size skeleton instead of a short placeholder.
+function setRefreshBusy(el, busy, keepContent = false) {
+  if (!el) return;
+  el.setAttribute('aria-busy', busy ? 'true' : 'false');
+  el.classList.toggle('wb-is-refreshing', !!(busy && keepContent));
+}
+
+function setRefreshIcon(id, busy) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.toggle('is-loading', !!busy);
+  el.setAttribute('aria-busy', busy ? 'true' : 'false');
+}
+
+function renderLoadingSkeleton(kind, label) {
+  const text = escapeHtml(label || '正在加载…');
+  const line = (width, small) => `<span class="wb-skeleton-line${small ? ' wb-skeleton-line-sm' : ''}" style="width: ${width};"></span>`;
+  const actions = '<div class="wb-skeleton-actions"><span class="wb-skeleton-pill"></span><span class="wb-skeleton-pill wb-skeleton-pill-sm"></span></div>';
+  let body = '';
+  if (kind === 'following-feed') {
+    const rows = [['38%', '92%', '70%', false], ['46%', '84%', '58%', true], ['34%', '96%', '76%', false]];
+    body = rows.map(row => `<div class="wb-skeleton-post"><span class="wb-skeleton-avatar"></span><div class="wb-skeleton-copy">${line(row[0], true)}${line(row[1])}${line(row[2])}${row[3] ? '<span class="wb-skeleton-media"></span>' : ''}${actions}</div></div>`).join('');
+  } else if (kind === 'publish-feed') {
+    const rows = [['42%', '88%', '64%'], ['36%', '94%', '52%'], ['48%', '80%', '72%']];
+    body = rows.map(row => `<div class="wb-skeleton-post"><div class="wb-skeleton-copy">${line(row[0], true)}${line(row[1])}${line(row[2])}${actions}</div></div>`).join('');
+  } else if (kind === 'following-users') {
+    const rows = [['62%', '34%'], ['54%', '28%'], ['70%', '40%'], ['48%', '30%'], ['66%', '36%'], ['58%', '32%']];
+    body = rows.map(row => `<div class="wb-skeleton-row"><span class="wb-skeleton-avatar wb-skeleton-avatar-sm"></span><div class="wb-skeleton-copy">${line(row[0])}${line(row[1], true)}</div></div>`).join('');
+  } else if (kind === 'chat-contacts') {
+    const rows = [['58%', '76%'], ['46%', '64%'], ['66%', '82%'], ['52%', '70%'], ['60%', '58%']];
+    body = rows.map(row => `<div class="wb-skeleton-contact"><span class="wb-skeleton-avatar"></span><div class="wb-skeleton-copy">${line(row[0])}${line(row[1], true)}</div></div>`).join('');
+  } else if (kind === 'chat-messages') {
+    const rows = [['40%', false], ['34%', true], ['46%', false], ['30%', true]];
+    body = rows.map(row => `<div class="wb-skeleton-message${row[1] ? ' is-right' : ''}">${line(row[0], true)}<span class="wb-skeleton-bubble"></span></div>`).join('');
+  }
+  return `<div class="wb-skeleton wb-skeleton-${kind}" role="status" aria-label="${text}"><span class="wb-sr-only">${text}</span>${body}</div>`;
+}
 // Theme Switcher
 function initTheme() {
   const savedTheme = localStorage.getItem('weibo_console_theme') || 'dark';
@@ -88,18 +156,21 @@ function initTheme() {
     localStorage.setItem('weibo_console_theme', next);
   });
 }
-
 // Navigation Tabs & Routing
 function initNavigation() {
   const navItems = document.querySelectorAll('.nav-item');
+  const topNav = document.querySelector('.top-nav');
+  const topGroupButtons = topNav ? topNav.querySelectorAll('.top-nav-group') : [];
+  const sidebarGroups = document.querySelectorAll('.sidebar-group');
   const pageViews = document.querySelectorAll('.page-view');
   const pageTitle = document.getElementById('page-title');
   const pageSubtitle = document.getElementById('page-subtitle');
 
   const titles = {
     dashboard: { title: '总览控制', subtitle: '监控爬虫实时运行状态与全局任务调度' },
-    publish: { title: '发布管理', subtitle: '撰写图文微博、定时发布、修改可见范围与管理个人博文' },
-    chat: { title: '私信管理', subtitle: '微博私信与群聊工作台：会话列表、历史消息、图文附件收发、撤回与已读管理' },
+    publish: { title: '我的微博', subtitle: '分享微博，查看发布记录与我的微博' },
+    following: { title: '全部关注', subtitle: '浏览我关注账号的最新微博' },
+    chat: { title: '私信', subtitle: '收发私信和群聊消息，下载语音文件' },
     targets: { title: '目标管理', subtitle: '维护微博采集目标用户队列与增量配置' },
     settings: { title: '参数配置', subtitle: '可视化调整所有爬虫参数或编辑 config.json 源码' },
     output: { title: '数据存储', subtitle: '配置结构化文本、数据库与 Webhook 目标介质及开关' },
@@ -107,6 +178,27 @@ function initNavigation() {
     data: { title: '数据预览', subtitle: '探索本地 SQLite 数据库中采集到的历史数据' },
     api: { title: 'RESTful API 接口中心', subtitle: '标准化 HTTP 接口调用规范、参数说明与系统集成' }
   };
+
+  // The first tab of each group is its landing page.
+  const navGroups = {
+    crawler: ['dashboard', 'targets', 'settings', 'output', 'logs', 'data'],
+    gateway: ['api'],
+    'weibo-client': ['following', 'publish', 'chat']
+  };
+  const groupForTab = tab => Object.keys(navGroups).find(group => navGroups[group].includes(tab)) || 'crawler';
+
+  function renderNavGroup(group) {
+    if (!Object.prototype.hasOwnProperty.call(navGroups, group)) group = 'crawler';
+    state.navGroup = group;
+    topGroupButtons.forEach(button => {
+      const selected = button.dataset.navGroup === group;
+      button.classList.toggle('active', selected);
+      button.setAttribute('aria-expanded', selected ? 'true' : 'false');
+    });
+    sidebarGroups.forEach(panel => {
+      panel.hidden = panel.dataset.navGroup !== group;
+    });
+  }
 
   function resolveTabFromUrl() {
     // 1. Pathname: /targets, /console/targets, /output, /api-docs, etc.
@@ -139,12 +231,12 @@ function initNavigation() {
   function switchTab(tab, updateHistory = true) {
     if (!titles[tab]) tab = 'dashboard';
 
+    renderNavGroup(groupForTab(tab));
     navItems.forEach(n => {
-      if (n.getAttribute('data-tab') === tab) {
-        n.classList.add('active');
-      } else {
-        n.classList.remove('active');
-      }
+      const isCurrent = n.dataset.tab === tab;
+      n.classList.toggle('active', isCurrent);
+      if (isCurrent) n.setAttribute('aria-current', 'page');
+      else n.removeAttribute('aria-current');
     });
 
     pageViews.forEach(v => v.classList.remove('active'));
@@ -152,6 +244,20 @@ function initNavigation() {
     if (activeView) activeView.classList.add('active');
 
     state.currentTab = tab;
+    if (tab !== 'following' && state.followingPostsLoading) {
+      // Ignore a timeline response that arrives after the user left the page.
+      state.followingPostsRequest++;
+      state.followingPostsLoading = false;
+      setRefreshBusy(document.getElementById('following-posts-list'), false);
+      updateFollowingPager();
+    }
+    if (tab !== 'following' && state.followingUsersLoading) {
+      state.followingUsersRequest++;
+      state.followingUsersLoading = false;
+      setRefreshBusy(document.getElementById('following-users-list'), false);
+      updateFollowingUsersControls();
+    }
+    document.body.classList.toggle('weibo-client-view', tab === 'publish' || tab === 'following' || tab === 'chat');
     if (titles[tab]) {
       pageTitle.textContent = titles[tab].title;
       pageSubtitle.textContent = titles[tab].subtitle;
@@ -168,6 +274,7 @@ function initNavigation() {
 
     // Tab specific refresh
     if (tab === 'publish') loadPublishView();
+    if (tab === 'following') loadFollowingView();
     if (tab === 'chat') loadChatView();
     if (tab === 'targets') fetchUsers();
     if (tab === 'settings' || tab === 'output') fetchConfig();
@@ -179,12 +286,21 @@ function initNavigation() {
     }
   }
 
-  // Bind click handlers to menu items
+  // Open the group landing page and synchronize the sidebar via switchTab.
+  topGroupButtons.forEach(button => {
+    button.addEventListener('click', () => {
+      const defaultTab = navGroups[button.dataset.navGroup]?.[0];
+      if (defaultTab && defaultTab !== state.currentTab) switchTab(defaultTab);
+    });
+  });
+
+  // Bind click handlers to submenu items.
   navItems.forEach(item => {
-    item.addEventListener('click', () => {
-      const tab = item.getAttribute('data-tab');
-      if (tab === state.currentTab) return;
-      switchTab(tab, true);
+    item.addEventListener('click', event => {
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      const tab = item.dataset.tab;
+      if (tab !== state.currentTab) switchTab(tab);
     });
   });
 
@@ -198,7 +314,6 @@ function initNavigation() {
   const initialTab = resolveTabFromUrl();
   switchTab(initialTab, false);
 }
-
 // Status & Process Controls
 async function fetchStatus() {
   try {
@@ -1671,21 +1786,108 @@ function populateUserFilterDropdown(dbUsers = []) {
   }
 }
 
+function buildPageList(current, total, siblingCount = 1) {
+  /** 生成页码序列：首页、末页始终保留，中间按当前页两侧展开，缺口用 null 表示省略号。 */
+  const totalPages = Math.max(1, total | 0);
+  const page = Math.min(Math.max(1, current | 0), totalPages);
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const pages = new Set([1, totalPages, page]);
+  for (let i = 1; i <= siblingCount; i++) {
+    if (page - i > 1) pages.add(page - i);
+    if (page + i < totalPages) pages.add(page + i);
+  }
+  // 靠近边界时多展开几页，避免出现「1 … 3 4 5」这种尴尬空档
+  if (page <= siblingCount + 2) {
+    for (let i = 2; i <= Math.min(totalPages - 1, siblingCount * 2 + 3); i++) pages.add(i);
+  }
+  if (page >= totalPages - siblingCount - 1) {
+    for (let i = Math.max(2, totalPages - siblingCount * 2 - 2); i < totalPages; i++) pages.add(i);
+  }
+  const sorted = Array.from(pages).sort((a, b) => a - b);
+  const result = [];
+  let prev = 0;
+  for (const p of sorted) {
+    if (prev && p - prev > 1) result.push(null);
+    result.push(p);
+    prev = p;
+  }
+  return result;
+}
+
+function ensureDataPageNumbers() {
+  let pageNumbers = document.getElementById('data-page-numbers');
+  if (pageNumbers) return pageNumbers;
+  const indicator = document.getElementById('data-page-indicator');
+  const btnPrev = document.getElementById('btn-data-prev');
+  const host = indicator?.parentElement || btnPrev?.parentElement;
+  if (!host) return null;
+  host.classList.add('data-pagination');
+  pageNumbers = document.createElement('div');
+  pageNumbers.id = 'data-page-numbers';
+  pageNumbers.className = 'data-page-numbers';
+  pageNumbers.setAttribute('aria-label', '页码');
+  if (indicator) {
+    host.insertBefore(pageNumbers, indicator);
+  } else if (btnPrev && btnPrev.nextSibling) {
+    host.insertBefore(pageNumbers, btnPrev.nextSibling);
+  } else {
+    host.appendChild(pageNumbers);
+  }
+  return pageNumbers;
+}
+
+function renderDataPagination(page, totalPages) {
+  const pageIndicator = document.getElementById('data-page-indicator');
+  const pageNumbers = ensureDataPageNumbers();
+  const btnPrev = document.getElementById('btn-data-prev');
+  const btnNext = document.getElementById('btn-data-next');
+  const safeTotal = Math.max(1, totalPages | 0);
+  const safePage = Math.min(Math.max(1, page | 0), safeTotal);
+
+  if (pageIndicator) {
+    pageIndicator.classList.add('data-page-indicator');
+    pageIndicator.textContent = `第 ${safePage} 页 / 共 ${safeTotal} 页`;
+  }
+  if (btnPrev) btnPrev.disabled = safePage <= 1;
+  if (btnNext) btnNext.disabled = safePage >= safeTotal;
+
+  if (!pageNumbers) return;
+  pageNumbers.innerHTML = buildPageList(safePage, safeTotal).map((item) => {
+    if (item == null) {
+      return '<span class="data-page-ellipsis" aria-hidden="true">…</span>';
+    }
+    const active = item === safePage ? ' is-active' : '';
+    const aria = item === safePage ? ' aria-current="page"' : '';
+    return `<button type="button" class="data-page-btn${active}" data-page="${item}"${aria}${item === safePage ? ' disabled' : ''}>${item}</button>`;
+  }).join('');
+}
+
+function goToDataPage(page) {
+  const next = Math.max(1, page | 0);
+  if (next === state.dataPage) return;
+  state.dataPage = next;
+  fetchData();
+}
+
 function renderDataTable(data) {
   const tbody = document.getElementById('data-tbody');
   const totalLabel = document.getElementById('data-total-label');
-  const pageIndicator = document.getElementById('data-page-indicator');
 
   if (!data || !data.exists || !data.items || data.items.length === 0) {
     tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-dim); padding: 40px;">暂无匹配的微博数据（请检查筛选条件，或在配置中开启 sqlite 输出并执行过爬取）</td></tr>';
     totalLabel.textContent = '共 0 条数据';
-    pageIndicator.textContent = `第 1 页`;
+    state.dataPage = 1;
+    renderDataPagination(1, 1);
     return;
   }
 
   totalLabel.textContent = `共 ${data.total} 条数据`;
-  const totalPages = Math.max(1, Math.ceil(data.total / data.page_size));
-  pageIndicator.textContent = `第 ${data.page} 页 / 共 ${totalPages} 页`;
+  const totalPages = Math.max(1, Math.ceil((data.total || 0) / (data.page_size || state.dataPageSize || 10)));
+  const currentPage = Math.min(Math.max(1, data.page || state.dataPage || 1), totalPages);
+  state.dataPage = currentPage;
+  renderDataPagination(currentPage, totalPages);
 
   tbody.innerHTML = data.items.map(item => {
     const link = item.bid ? `https://m.weibo.cn/status/${item.bid}` : `https://m.weibo.cn/detail/${item.id}`;
@@ -1773,16 +1975,22 @@ function initDataExplorer() {
 
   // Pagination
   document.getElementById('btn-data-prev').addEventListener('click', () => {
-    if (state.dataPage > 1) {
-      state.dataPage--;
-      fetchData();
-    }
+    goToDataPage(state.dataPage - 1);
   });
 
   document.getElementById('btn-data-next').addEventListener('click', () => {
-    state.dataPage++;
-    fetchData();
+    goToDataPage(state.dataPage + 1);
   });
+
+  const pageNumbers = ensureDataPageNumbers();
+  if (pageNumbers && !pageNumbers.dataset.bound) {
+    pageNumbers.dataset.bound = '1';
+    pageNumbers.addEventListener('click', (e) => {
+      const btn = e.target.closest('.data-page-btn[data-page]');
+      if (!btn || btn.disabled) return;
+      goToDataPage(parseInt(btn.dataset.page, 10));
+    });
+  }
 }
 
 // Modal System
@@ -1868,31 +2076,68 @@ function loadPublishView() {
   fetchPublishPosts();
 }
 
+function loadFollowingView() {
+  fetchFollowingPosts();
+  fetchFollowingUsers();
+}
+
 async function fetchPublishStatus() {
   const banner = document.getElementById('publish-auth-banner');
   const textEl = document.getElementById('publish-auth-text');
   if (!banner || !textEl) return;
-
-  textEl.textContent = '正在检查 weibo.com 登录态...';
-  banner.classList.remove('ok', 'err');
+  const nameEl = document.getElementById('publish-account-name');
+  const handleEl = document.getElementById('publish-account-handle');
+  const avatarEl = document.getElementById('publish-account-avatar');
+  const refreshBtn = document.getElementById('btn-publish-refresh-status');
+  // Re-checking the account never blanks the account card that is already on screen.
+  const keepCurrent = state.publishStatus !== null;
+  if (refreshBtn) {
+    refreshBtn.disabled = true;
+    refreshBtn.classList.add('is-loading');
+  }
+  banner.setAttribute('aria-busy', 'true');
+  if (!keepCurrent) {
+    textEl.textContent = '正在检查登录状态…';
+    banner.classList.remove('ok', 'err');
+  }
   try {
     const res = await fetch('/api/publish/status');
     const json = await res.json();
+    if (!res.ok || (json.code !== undefined && json.code !== 200)) throw new Error(json.message || ('HTTP ' + res.status));
     const d = json.data || {};
     state.publishStatus = d;
+    banner.classList.remove('ok', 'err');
     if (d.logged_in) {
       banner.classList.add('ok');
-      const name = d.screen_name ? `${d.screen_name} (UID: ${d.uid})` : (d.uid ? `UID: ${d.uid}` : '已登录');
-      textEl.textContent = `✅ 已就绪：${name}${d.has_xsrf ? ' · XSRF-TOKEN 已同步' : ''}`;
+      const name = d.screen_name || '已登录账号';
+      if (nameEl) nameEl.textContent = name;
+      if (handleEl) handleEl.textContent = d.uid ? `@${d.uid}` : '已登录';
+      if (avatarEl) avatarEl.textContent = Array.from(name)[0] || '微';
+      textEl.textContent = d.has_xsrf ? '已登录，可以发布微博' : '已登录，发布权限待确认';
     } else {
       banner.classList.add('err');
-      textEl.textContent = `⚠️ ${d.message || '尚未检测到 weibo.com 个人登录态，请先更新 Cookie'}`;
+      if (nameEl) nameEl.textContent = '微博账号';
+      if (handleEl) handleEl.textContent = '未登录';
+      if (avatarEl) avatarEl.textContent = '微';
+      textEl.textContent = d.message || '尚未登录，请更新 Cookie';
     }
   } catch (err) {
-    banner.classList.add('err');
-    textEl.textContent = `❌ 检查发布权限失败: ${err.message}`;
+    if (keepCurrent) {
+      showToast('刷新登录状态失败：' + (err.message || '未知错误'), 'error');
+    } else {
+      banner.classList.add('err');
+      if (handleEl) handleEl.textContent = '登录状态未知';
+      textEl.textContent = `检查登录状态失败: ${err.message}`;
+    }
+  } finally {
+    banner.setAttribute('aria-busy', 'false');
+    if (refreshBtn) {
+      refreshBtn.disabled = false;
+      refreshBtn.classList.remove('is-loading');
+    }
   }
 }
+
 
 function proxyWeiboImageUrl(rawUrl) {
   const url = String(rawUrl || '').trim();
@@ -1917,7 +2162,7 @@ function revokePublishLocalPreviews(pics) {
 function renderPublishPicGrid() {
   const grid = document.getElementById('publish-pic-grid');
   const countEl = document.getElementById('publish-pic-count');
-  if (countEl) countEl.textContent = `已传 ${state.publishPics.length} / 18 张`;
+  if (countEl) countEl.textContent = `${state.publishPics.length} / 18`;
   if (!grid) return;
 
   if (!state.publishPics.length) {
@@ -1950,27 +2195,44 @@ async function fetchPublishPosts() {
   const hintEl = document.getElementById('publish-posts-hint');
   if (!listEl) return;
 
-  if (pageEl) pageEl.textContent = `第 ${state.publishPostsPage} 页`;
-  listEl.innerHTML = '<div style="text-align: center; color: var(--text-dim); padding: 28px;">正在加载微博列表...</div>';
+  const source = state.publishPostsSource === 'local' ? 'local' : 'remote';
+  const viewKey = source + ':' + state.publishPostsPage;
+  // Reloading the list that is already on screen keeps the current cards in place.
+  const keepCurrent = listEl.dataset.viewKey === viewKey && listEl.childElementCount > 0;
+  const requestId = ++state.publishPostsRequest;
+  state.publishPostsLoading = true;
+  updatePublishPager();
+  if (keepCurrent) {
+    setRefreshBusy(listEl, true, true);
+  } else {
+    delete listEl.dataset.viewKey;
+    if (pageEl) pageEl.textContent = '第 ' + state.publishPostsPage + ' 页';
+    listEl.innerHTML = renderLoadingSkeleton('publish-feed', '正在加载微博…');
+    setRefreshBusy(listEl, true, false);
+  }
 
   try {
-    const res = await fetch(`/api/publish/posts?source=${encodeURIComponent(state.publishPostsSource)}&page=${state.publishPostsPage}`);
+    const res = await fetch('/api/publish/posts?source=' + encodeURIComponent(source) + '&page=' + state.publishPostsPage);
     const json = await res.json();
+    if (requestId !== state.publishPostsRequest) return;
+    if (!res.ok || json.code !== 200) throw new Error(json.message || ('HTTP ' + res.status));
     const d = json.data || {};
     const items = d.items || [];
+    if (keepCurrent && source === 'remote' && d.remote_error && !items.length) throw new Error(d.remote_error);
+    listEl.dataset.viewKey = viewKey;
 
     if (hintEl) {
-      if (d.remote_error && state.publishPostsSource === 'remote') {
-        hintEl.textContent = `远端拉取失败 (${d.remote_error})，已自动展示控制台本地历史`;
-      } else if (state.publishPostsSource === 'local') {
-        hintEl.textContent = '当前显示通过本控制台发布/修改的历史记录 (log/publish_history.json)';
+      if (d.remote_error && source === 'remote') {
+        hintEl.textContent = '无法加载账号微博，已显示本地记录：' + d.remote_error;
+      } else if (source === 'local') {
+        hintEl.textContent = '通过本控制台发布或修改的微博';
       } else {
-        hintEl.textContent = d.uid ? `当前账号 (${d.screen_name || d.uid}) 最新微博列表` : '实时账号微博列表';
+        hintEl.textContent = d.screen_name ? d.screen_name + '的微博' : '当前账号的微博';
       }
     }
 
     if (!items.length) {
-      listEl.innerHTML = '<div style="text-align: center; color: var(--text-dim); padding: 36px;">暂无微博记录</div>';
+      listEl.innerHTML = '<div class="wb-empty-state">暂无微博记录</div>';
       return;
     }
 
@@ -1998,14 +2260,14 @@ async function fetchPublishPosts() {
       const optionsHtml = visChoices.map(v => `<option value="${v.value}"${v.value === visVal ? ' selected' : ''}>${v.label}</option>`).join('');
 
       return `
-        <div class="publish-post-item ${isDeleted ? 'is-deleted' : ''}" data-mid="${escapeHtml(mid)}">
+        <article class="publish-post-item ${isDeleted ? 'is-deleted' : ''}" data-mid="${escapeHtml(mid)}">
           <div class="publish-post-meta">
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <div class="wb-post-meta">
+              <strong>${escapeHtml(d.screen_name || '我的微博')}</strong>
               <span class="visible-badge">${escapeHtml(visLabel)}</span>
               ${isScheduled ? '<span class="visible-badge scheduled">定时</span>' : ''}
               ${isDeleted ? '<span class="visible-badge deleted">已删除</span>' : ''}
               <span class="publish-post-time">${escapeHtml(item.created_at || item.recorded_at || '')}</span>
-              ${mid ? `<code style="font-size: 0.74rem; color: var(--text-dim);">mid: ${escapeHtml(mid)}</code>` : ''}
             </div>
             ${item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">查看原博 ↗</a>` : ''}
           </div>
@@ -2013,7 +2275,7 @@ async function fetchPublishPosts() {
           ${picsHtml}
           <div class="publish-post-actions">
             <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-              <select class="form-control form-control-sm post-vis-select" style="width: auto; padding: 4px 8px; font-size: 0.8rem;" ${!mid || isDeleted || isScheduled ? 'disabled' : ''}>
+              <select class="wb-visibility-select post-vis-select" aria-label="可见范围" ${!mid || isDeleted || isScheduled ? 'disabled' : ''}>
                 ${optionsHtml}
               </select>
               <button type="button" class="btn btn-secondary btn-sm btn-post-vis" data-mid="${escapeHtml(mid)}" ${!mid || isDeleted || isScheduled ? 'disabled' : ''}>修改可见性</button>
@@ -2021,14 +2283,277 @@ async function fetchPublishPosts() {
               <button type="button" class="btn btn-danger btn-sm btn-post-delete" data-mid="${escapeHtml(mid)}" ${!mid || isDeleted ? 'disabled' : ''}>🗑️ 删除</button>
             </div>
           </div>
-        </div>
+        </article>
       `;
     }).join('');
 
     bindPostActionHandlers(listEl);
   } catch (err) {
-    listEl.innerHTML = `<div style="text-align: center; color: #f87171; padding: 28px;">加载微博列表失败: ${escapeHtml(err.message)}</div>`;
+    if (requestId !== state.publishPostsRequest) return;
+    if (keepCurrent) {
+      showToast('刷新微博失败：' + (err.message || '未知错误'), 'error');
+    } else {
+      listEl.innerHTML = '<div class="wb-empty-state">加载微博失败：' + escapeHtml(err.message) + '</div>';
+    }
+  } finally {
+    if (requestId === state.publishPostsRequest) {
+      state.publishPostsLoading = false;
+      setRefreshBusy(listEl, false);
+      updatePublishPager();
+    }
   }
+}
+
+async function fetchFollowingPosts(options) {
+  const listEl = document.getElementById('following-posts-list');
+  const pageEl = document.getElementById('following-posts-page');
+  const hintEl = document.getElementById('following-posts-hint');
+  if (!listEl) return;
+
+  // An explicit refresh reloads page one, but the posts already on screen stay until the new page arrives.
+  const refresh = !!(options && options.refresh);
+  const targetPage = refresh ? 1 : state.followingPostsPage;
+  const cursorIndex = Math.max(0, targetPage - 1);
+  const cursor = state.followingCursors[cursorIndex] || '';
+  const viewKey = targetPage + ':' + cursor;
+  const keepCurrent = listEl.childElementCount > 0 && (refresh || listEl.dataset.viewKey === viewKey);
+
+  const requestId = ++state.followingPostsRequest;
+  state.followingPostsLoading = true;
+  updateFollowingPager();
+  if (keepCurrent) {
+    setRefreshBusy(listEl, true, true);
+  } else {
+    delete listEl.dataset.viewKey;
+    if (pageEl) pageEl.textContent = '第 ' + targetPage + ' 页';
+    listEl.innerHTML = renderLoadingSkeleton('following-feed', '正在加载关注动态…');
+    if (hintEl) hintEl.textContent = '正在读取我关注账号的最新微博…';
+    setRefreshBusy(listEl, true, false);
+  }
+
+  try {
+    let url = '/api/publish/posts?source=following&count=20&page=' + encodeURIComponent(String(targetPage));
+    if (cursor) url += '&max_id=' + encodeURIComponent(cursor);
+    const res = await fetch(url);
+    const json = await res.json().catch(function() { return {}; });
+    if (requestId !== state.followingPostsRequest) return;
+    if (!res.ok || json.code !== 200) throw new Error(json.message || ('HTTP ' + res.status));
+    const d = json.data || {};
+    if (d.remote_error) throw new Error(d.remote_error);
+
+    const items = Array.isArray(d.items) ? d.items : [];
+    const nextCursor = (d.has_more && d.next_max_id) ? String(d.next_max_id) : '';
+    if (refresh) resetFollowingTimeline();
+    state.followingExpanded = {};
+    state.followingPostsPage = targetPage;
+    state.followingNextCursor = nextCursor;
+    state.followingHasMore = !!(d.has_more && nextCursor);
+    if (hintEl) {
+      hintEl.textContent = d.screen_name ? ('关注动态 · 当前账号 ' + d.screen_name) : '我关注账号的最新微博';
+    }
+
+    listEl.dataset.viewKey = viewKey;
+    if (!items.length) {
+      listEl.innerHTML = '<div class="wb-empty-state">暂无关注动态</div>';
+      return;
+    }
+    listEl.innerHTML = items.map(renderFollowingPost).join('');
+  } catch (err) {
+    if (requestId !== state.followingPostsRequest) return;
+    if (keepCurrent) {
+      showToast('刷新关注动态失败：' + (err.message || '未知错误'), 'error');
+    } else {
+      state.followingNextCursor = '';
+      state.followingHasMore = false;
+      if (hintEl) hintEl.textContent = '无法加载关注动态，请稍后重试';
+      listEl.innerHTML = '<div class="wb-empty-state wb-follow-error">加载关注动态失败：' + escapeHtml(err.message || '未知错误') + '</div>';
+    }
+  } finally {
+    if (requestId === state.followingPostsRequest) {
+      state.followingPostsLoading = false;
+      setRefreshBusy(listEl, false);
+      updateFollowingPager();
+    }
+  }
+}
+
+
+function resetFollowingTimeline() {
+  state.followingPostsPage = 1;
+  state.followingCursors = [''];
+  state.followingNextCursor = '';
+  state.followingHasMore = false;
+  state.followingExpanded = {};
+}
+
+function updateFollowingPager() {
+  const prevBtn = document.getElementById('btn-following-prev');
+  const nextBtn = document.getElementById('btn-following-next');
+  const refreshBtn = document.getElementById('btn-following-refresh');
+  const pageEl = document.getElementById('following-posts-page');
+  const listEl = document.getElementById('following-posts-list');
+  const loading = !!state.followingPostsLoading;
+  if (pageEl) pageEl.textContent = '第 ' + state.followingPostsPage + ' 页';
+  if (listEl) listEl.setAttribute('aria-busy', loading ? 'true' : 'false');
+  if (prevBtn) prevBtn.disabled = loading || state.followingPostsPage <= 1;
+  if (nextBtn) nextBtn.disabled = loading || !state.followingHasMore || !state.followingNextCursor;
+  if (refreshBtn) {
+    refreshBtn.disabled = loading;
+    refreshBtn.classList.toggle('is-loading', loading);
+  }
+}
+
+function updatePublishPager() {
+  const prevBtn = document.getElementById('btn-posts-prev');
+  const nextBtn = document.getElementById('btn-posts-next');
+  const refreshBtn = document.getElementById('btn-posts-refresh');
+  const pageEl = document.getElementById('publish-posts-page');
+  const listEl = document.getElementById('publish-posts-list');
+  const loading = !!state.publishPostsLoading;
+  if (pageEl) pageEl.textContent = '第 ' + state.publishPostsPage + ' 页';
+  if (listEl) listEl.setAttribute('aria-busy', loading ? 'true' : 'false');
+  if (prevBtn) prevBtn.disabled = loading || state.publishPostsPage <= 1;
+  if (nextBtn) nextBtn.disabled = loading;
+  if (refreshBtn) {
+    refreshBtn.disabled = loading;
+    refreshBtn.classList.toggle('is-loading', loading);
+  }
+}
+
+function formatFollowingTime(raw) {
+  const value = String(raw || '').trim();
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const now = new Date();
+  const diff = now.getTime() - date.getTime();
+  if (diff >= 0 && diff < 60000) return '刚刚';
+  if (diff >= 0 && diff < 3600000) return Math.floor(diff / 60000) + ' 分钟前';
+  if (diff >= 0 && diff < 86400000) return Math.floor(diff / 3600000) + ' 小时前';
+  const pad = function(n) { return String(n).padStart(2, '0'); };
+  const time = pad(date.getHours()) + ':' + pad(date.getMinutes());
+  if (date.getFullYear() === now.getFullYear()) {
+    return (date.getMonth() + 1) + '月' + date.getDate() + '日 ' + time;
+  }
+  return date.getFullYear() + '年' + (date.getMonth() + 1) + '月' + date.getDate() + '日';
+}
+
+function renderFollowingAvatar(author) {
+  const name = (author && author.screen_name) || '微博用户';
+  const avatar = author && author.avatar
+    ? '<img class="wb-follow-avatar-img" src="' + escapeHtml(proxyWeiboImageUrl(author.avatar)) + '" alt="" loading="lazy">'
+    : escapeHtml(name.slice(0, 1) || '微');
+  return '<div class="wb-follow-avatar" aria-hidden="true">' + avatar + '</div>';
+}
+
+function renderFollowingBody(mid, text, isLongText) {
+  const value = String(text || '');
+  if (!value && !isLongText) return '';
+  const button = isLongText
+    ? '<button type="button" class="wb-follow-expand" data-mid="' + escapeHtml(mid) + '" data-preview="' + escapeHtml(value) + '" aria-expanded="false">展开全文</button>'
+    : '';
+  return '<div class="wb-follow-body"><div class="wb-follow-text" data-mid="' + escapeHtml(mid) + '">' + escapeHtml(value) + '</div>' + button + '</div>';
+}
+
+function renderFollowingPics(pics) {
+  if (!Array.isArray(pics) || !pics.length) return '';
+  const tiles = pics.slice(0, 9).map(function(p, idx) {
+    const thumb = proxyWeiboImageUrl(p.url || p.large_url || '');
+    if (!thumb) return '';
+    const large = proxyWeiboImageUrl(p.large_url || p.url || '') || thumb;
+    return '<a class="wb-follow-media-tile" href="' + escapeHtml(large) + '" target="_blank" rel="noopener noreferrer"><img src="' + escapeHtml(thumb) + '" alt="配图 ' + (idx + 1) + '" loading="lazy"></a>';
+  }).filter(Boolean);
+  if (!tiles.length) return '';
+  return '<div class="wb-follow-pics wb-follow-pics-' + tiles.length + '">' + tiles.join('') + '</div>';
+}
+
+function renderFollowingVideo(video) {
+  if (!video || (!video.cover && !video.url)) return '';
+  const seconds = Math.max(0, Math.floor(Number(video.duration) || 0));
+  const duration = seconds ? '<span class="wb-follow-video-duration">' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') + '</span>' : '';
+  const cover = video.cover
+    ? '<img src="' + escapeHtml(proxyWeiboImageUrl(video.cover)) + '" alt="视频封面" loading="lazy">'
+    : '';
+  const inner = cover + '<span class="wb-follow-video-play" aria-hidden="true">▶</span>' + duration;
+  if (!video.url) return '<div class="wb-follow-video">' + inner + '</div>';
+  return '<a class="wb-follow-video" href="' + escapeHtml(video.url) + '" target="_blank" rel="noopener noreferrer" aria-label="查看视频">' + inner + '</a>';
+}
+
+function renderFollowingRetweeted(rt) {
+  if (!rt || typeof rt !== 'object') return '';
+  const author = rt.author || {};
+  const parts = ['<div class="wb-follow-retweeted">'];
+  parts.push('<div class="wb-follow-retweet-head"><span>@' + escapeHtml(author.screen_name || '微博用户') + '</span>');
+  parts.push(rt.url ? '<a class="wb-follow-retweet-link" href="' + escapeHtml(rt.url) + '" target="_blank" rel="noopener noreferrer">原博 ↗</a>' : '');
+  parts.push('</div>');
+  parts.push(renderFollowingBody(rt.mid || '', rt.text_raw || '', !!rt.is_long_text));
+  parts.push(renderFollowingPics(rt.pics));
+  parts.push(renderFollowingVideo(rt.video));
+  parts.push('</div>');
+  return parts.join('');
+}
+
+function renderFollowingPost(item) {
+  if (!item || typeof item !== 'object') return '';
+  const author = item.author || {};
+  const mid = String(item.mid || '');
+  const parts = ['<article class="wb-follow-item" data-mid="' + escapeHtml(mid) + '">'];
+  parts.push(renderFollowingAvatar(author));
+  parts.push('<div class="wb-follow-main">');
+  parts.push('<div class="wb-follow-head"><div class="wb-follow-author"><strong class="wb-follow-name">' + escapeHtml(author.screen_name || '微博用户') + '</strong>');
+  if (author.verified) parts.push('<span class="wb-follow-verified" title="认证账号">V</span>');
+  parts.push('<time class="wb-follow-time">' + escapeHtml(formatFollowingTime(item.created_at)) + '</time></div>');
+  parts.push(item.url ? '<a class="wb-follow-origin" href="' + escapeHtml(item.url) + '" target="_blank" rel="noopener noreferrer">原博 ↗</a>' : '');
+  parts.push('</div>');
+  parts.push(renderFollowingBody(mid, item.text_raw || '', !!item.is_long_text));
+  parts.push(renderFollowingPics(item.pics));
+  parts.push(renderFollowingVideo(item.video));
+  parts.push(renderFollowingRetweeted(item.retweeted));
+  parts.push('<div class="wb-follow-stats" aria-label="互动统计"><span>转发 ' + escapeHtml(String(item.reposts_count || 0)) + '</span><span>评论 ' + escapeHtml(String(item.comments_count || 0)) + '</span><span>赞 ' + escapeHtml(String(item.attitudes_count || 0)) + '</span></div>');
+  parts.push('</div></article>');
+  return parts.join('');
+}
+
+async function toggleFollowingLongText(btn) {
+  const body = btn.closest('.wb-follow-body');
+  const textEl = body ? body.querySelector('.wb-follow-text') : null;
+  const mid = btn.getAttribute('data-mid');
+  if (!mid || !textEl) return;
+
+  if (state.followingExpanded[mid]) {
+    textEl.textContent = btn.getAttribute('data-preview') || '';
+    state.followingExpanded[mid] = false;
+    btn.textContent = '展开全文';
+    btn.setAttribute('aria-expanded', 'false');
+    return;
+  }
+
+  let full = state.followingLongText[mid];
+  if (!full) {
+    const oldLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '加载中…';
+    try {
+      const res = await fetch('/api/publish/longtext?mid=' + encodeURIComponent(mid));
+      const json = await res.json().catch(function() { return {}; });
+      if (!res.ok || json.code !== 200 || !json.success || typeof (json.data && json.data.text) !== 'string') {
+        throw new Error(json.message || ('HTTP ' + res.status));
+      }
+      full = json.data.text;
+      state.followingLongText[mid] = full;
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = oldLabel;
+      if (btn.isConnected) showToast('加载全文失败：' + (err.message || '未知错误'), 'error');
+      return;
+    }
+    if (!btn.isConnected) return;
+    btn.disabled = false;
+  }
+  textEl.textContent = full;
+  state.followingExpanded[mid] = true;
+  btn.textContent = '收起全文';
+  btn.setAttribute('aria-expanded', 'true');
 }
 
 function bindPostActionHandlers(listEl) {
@@ -2200,7 +2725,7 @@ function initPublishCenter() {
       }
 
       pickBtn.disabled = true;
-      pickBtn.textContent = '⏳ 上传中...';
+      pickBtn.textContent = '上传中…';
       try {
         for (const file of files) {
           const fd = new FormData();
@@ -2221,7 +2746,7 @@ function initPublishCenter() {
         showToast(`上传图片异常: ${err.message}`, 'error');
       } finally {
         pickBtn.disabled = false;
-        pickBtn.textContent = '🖼️ 上传配图';
+        pickBtn.textContent = '▧ 图片';
       }
     });
   }
@@ -2300,13 +2825,14 @@ function initPublishCenter() {
   const localBtn = document.getElementById('btn-posts-local');
   function updateSourceButtons() {
     if (!remoteBtn || !localBtn) return;
-    if (state.publishPostsSource === 'remote') {
-      remoteBtn.className = 'btn btn-primary btn-sm';
-      localBtn.className = 'btn btn-secondary btn-sm';
-    } else {
-      remoteBtn.className = 'btn btn-secondary btn-sm';
-      localBtn.className = 'btn btn-primary btn-sm';
-    }
+    const source = state.publishPostsSource === 'local' ? 'local' : 'remote';
+    remoteBtn.classList.toggle('active', source === 'remote');
+    localBtn.classList.toggle('active', source === 'local');
+    remoteBtn.setAttribute('aria-pressed', source === 'remote' ? 'true' : 'false');
+    localBtn.setAttribute('aria-pressed', source === 'local' ? 'true' : 'false');
+    const headingEl = document.getElementById('publish-posts-title');
+    if (headingEl) headingEl.textContent = source === 'local' ? '发布记录' : '我的微博';
+    updatePublishPager();
   }
   remoteBtn?.addEventListener('click', () => {
     state.publishPostsSource = 'remote';
@@ -2320,17 +2846,20 @@ function initPublishCenter() {
     updateSourceButtons();
     fetchPublishPosts();
   });
-  document.getElementById('btn-posts-refresh')?.addEventListener('click', fetchPublishPosts);
+  document.getElementById('btn-posts-refresh')?.addEventListener('click', () => {
+    fetchPublishPosts();
+  });
   document.getElementById('btn-posts-prev')?.addEventListener('click', () => {
-    if (state.publishPostsPage > 1) {
-      state.publishPostsPage--;
-      fetchPublishPosts();
-    }
+    if (state.publishPostsLoading || state.publishPostsPage <= 1) return;
+    state.publishPostsPage--;
+    fetchPublishPosts();
   });
   document.getElementById('btn-posts-next')?.addEventListener('click', () => {
+    if (state.publishPostsLoading) return;
     state.publishPostsPage++;
     fetchPublishPosts();
   });
+  updateSourceButtons();
 
   document.getElementById('btn-confirm-edit-weibo')?.addEventListener('click', async () => {
     const mid = document.getElementById('edit-weibo-mid')?.value;
@@ -2364,9 +2893,191 @@ function initPublishCenter() {
 }
 
 // ==========================================
+// Following Timeline (/following)
+// ==========================================
+function resetFollowingUsers() {
+  state.followingUsers = [];
+  state.followingUsersPage = 0;
+  state.followingUsersHasMore = false;
+  state.followingUsersTotal = 0;
+  state.followingUsersFiltered = false;
+  state.followingUsersLoaded = false;
+  state.followingUsersError = '';
+}
+
+function renderFollowingUser(user) {
+  const uid = String((user && user.uid) || '');
+  if (!uid) return '';
+  const name = String((user && user.screen_name) || '') || '微博用户';
+  const avatarUrl = user && user.avatar ? proxyWeiboImageUrl(user.avatar) : '';
+  const avatar = avatarUrl
+    ? '<img class="wb-follow-avatar-img" src="' + escapeHtml(avatarUrl) + '" alt="" loading="lazy">'
+    : escapeHtml(name.slice(0, 1) || '微');
+  const verified = user && user.verified ? '<span class="wb-follow-verified" title="认证账号">V</span>' : '';
+  const mutual = user && user.follow_me ? '<span class="wb-follow-user-tag">互相关注</span>' : '';
+  const href = (user && user.url) ? String(user.url) : ('https://weibo.com/u/' + uid);
+  return '<a class="wb-follow-user" href="' + escapeHtml(href) + '" target="_blank" rel="noopener noreferrer" data-uid="' + escapeHtml(uid) + '" title="' + escapeHtml(name) + '">' +
+    '<span class="wb-follow-avatar wb-follow-user-avatar" aria-hidden="true">' + avatar + '</span>' +
+    '<span class="wb-follow-user-main"><span class="wb-follow-user-name">' + escapeHtml(name) + verified + '</span>' + mutual + '</span>' +
+    '</a>';
+}
+
+function renderFollowingUsers() {
+  const listEl = document.getElementById('following-users-list');
+  if (!listEl) return;
+  if (state.followingUsersLoading && !state.followingUsers.length) {
+    listEl.innerHTML = renderLoadingSkeleton('following-users', '正在加载关注用户…');
+    return;
+  }
+  if (!state.followingUsers.length) {
+    listEl.innerHTML = state.followingUsersError
+      ? '<div class="wb-empty-state wb-follow-error">加载关注用户失败：' + escapeHtml(state.followingUsersError) + '</div>'
+      : '<div class="wb-empty-state">' + (state.followingUsersLoaded ? '暂无关注用户' : '尚未读取') + '</div>';
+    return;
+  }
+  listEl.innerHTML = state.followingUsers.map(renderFollowingUser).join('');
+}
+
+function updateFollowingUsersControls() {
+  const listEl = document.getElementById('following-users-list');
+  if (!listEl) return;
+  const countEl = document.getElementById('following-users-count');
+  const noteEl = document.getElementById('following-users-note');
+  const moreBtn = document.getElementById('btn-following-users-more');
+  const refreshBtn = document.getElementById('btn-following-users-refresh');
+  const loading = !!state.followingUsersLoading;
+  const count = state.followingUsers.length;
+  listEl.setAttribute('aria-busy', loading ? 'true' : 'false');
+  if (refreshBtn) {
+    refreshBtn.disabled = loading;
+    refreshBtn.classList.toggle('is-loading', loading);
+  }
+  if (countEl) {
+    if (loading && !count) {
+      countEl.textContent = '正在读取…';
+    } else if (state.followingUsersError && !count) {
+      countEl.textContent = '读取失败';
+    } else if (!count) {
+      countEl.textContent = state.followingUsersLoaded ? '暂无关注用户' : '尚未读取';
+    } else if (state.followingUsersTotal > count) {
+      countEl.textContent = '已加载 ' + count + ' 人 · 微博显示 ' + state.followingUsersTotal + ' 人';
+    } else {
+      countEl.textContent = '已关注 ' + count + ' 人';
+    }
+  }
+  if (noteEl) noteEl.hidden = !state.followingUsersFiltered;
+  if (moreBtn) {
+    moreBtn.hidden = !state.followingUsersHasMore;
+    moreBtn.disabled = loading;
+    moreBtn.textContent = '加载更多';
+  }
+}
+
+async function fetchFollowingUsers(options) {
+  const append = !!(options && options.append);
+  const listEl = document.getElementById('following-users-list');
+  if (!listEl || state.followingUsersLoading) return;
+
+  const hadUsers = state.followingUsers.length > 0;
+  const requestId = ++state.followingUsersRequest;
+  state.followingUsersLoading = true;
+  if (!append) state.followingUsersError = '';
+  const nextPage = append ? state.followingUsersPage + 1 : 1;
+  updateFollowingUsersControls();
+  setRefreshBusy(listEl, true, !append && hadUsers);
+  if (!hadUsers) renderFollowingUsers();
+
+  let rendered = false;
+  try {
+    const res = await fetch('/api/publish/following-users?page=' + encodeURIComponent(String(nextPage)));
+    const json = await res.json().catch(function() { return {}; });
+    if (requestId !== state.followingUsersRequest) return;
+    if (!res.ok || json.code !== 200 || !json.success) throw new Error(json.message || ('HTTP ' + res.status));
+    const d = json.data || {};
+    const items = Array.isArray(d.items) ? d.items : [];
+    const merged = append ? state.followingUsers.slice() : [];
+    const known = new Set(merged.map(function(u) { return String((u && u.uid) || ''); }));
+    items.forEach(function(user) {
+      const uid = String((user && user.uid) || '');
+      if (!uid || known.has(uid)) return;
+      known.add(uid);
+      merged.push(user);
+    });
+    state.followingUsers = merged;
+    state.followingUsersPage = nextPage;
+    state.followingUsersHasMore = !!d.has_more;
+    state.followingUsersTotal = Number(d.total_number) || 0;
+    state.followingUsersFiltered = !!d.filtered;
+    state.followingUsersLoaded = true;
+    state.followingUsersError = '';
+    rendered = true;
+  } catch (err) {
+    if (requestId !== state.followingUsersRequest) return;
+    const message = (err && err.message) || '未知错误';
+    if (append) {
+      state.followingUsersError = message;
+      showToast('加载更多关注用户失败：' + message, 'error');
+    } else if (hadUsers) {
+      // A failed refresh keeps the list and its counters exactly as they were.
+      showToast('刷新关注用户失败：' + message, 'error');
+    } else {
+      state.followingUsersError = message;
+      state.followingUsers = [];
+      state.followingUsersPage = 0;
+      state.followingUsersHasMore = false;
+      state.followingUsersTotal = 0;
+      state.followingUsersFiltered = false;
+    }
+  } finally {
+    if (requestId === state.followingUsersRequest) {
+      state.followingUsersLoading = false;
+      setRefreshBusy(listEl, false);
+      if (rendered || !state.followingUsers.length) renderFollowingUsers();
+      updateFollowingUsersControls();
+    }
+  }
+}
+
+
+function initFollowingCenter() {
+  const listEl = document.getElementById('following-posts-list');
+  if (!listEl) return;
+
+  document.getElementById('btn-following-refresh')?.addEventListener('click', () => {
+    if (state.followingPostsLoading) return;
+    fetchFollowingPosts({ refresh: true });
+  });
+  document.getElementById('btn-following-prev')?.addEventListener('click', () => {
+    if (state.followingPostsLoading || state.followingPostsPage <= 1) return;
+    state.followingPostsPage--;
+    fetchFollowingPosts();
+  });
+  document.getElementById('btn-following-next')?.addEventListener('click', () => {
+    if (state.followingPostsLoading || !state.followingHasMore || !state.followingNextCursor) return;
+    state.followingCursors.push(state.followingNextCursor);
+    state.followingPostsPage++;
+    fetchFollowingPosts();
+  });
+  listEl.addEventListener('click', event => {
+    const btn = event.target && event.target.closest ? event.target.closest('.wb-follow-expand') : null;
+    if (btn) toggleFollowingLongText(btn);
+  });
+  document.getElementById('btn-following-users-refresh')?.addEventListener('click', () => {
+    if (state.followingUsersLoading) return;
+    fetchFollowingUsers();
+  });
+  document.getElementById('btn-following-users-more')?.addEventListener('click', () => {
+    if (state.followingUsersLoading || !state.followingUsersHasMore) return;
+    fetchFollowingUsers({ append: true });
+  });
+  renderFollowingUsers();
+  updateFollowingUsersControls();
+  updateFollowingPager();
+}
+
+// ==========================================
 // Weibo Direct Message & Group Chat Center (/chat)
-// All /api/chat/* calls are served by WeiboChatClient on top of the /webim/* pass-through;
-// the "passthrough" array in each response lists the native /webim calls that were made.
+// WebIM history uses the pass-through; voice files and local directories have dedicated routes.
 // ==========================================
 function renderChatTrace(json) {
   const el = document.getElementById('chat-passthrough-trace');
@@ -2379,63 +3090,8 @@ function renderChatTrace(json) {
   }).join(' ');
 }
 
-function initWebimRawConsole() {
-  const toggleBtn = document.getElementById('btn-webim-raw-toggle');
-  const panel = document.getElementById('webim-raw-panel');
-  toggleBtn?.addEventListener('click', () => {
-    const open = panel.style.display !== 'none';
-    panel.style.display = open ? 'none' : 'block';
-    toggleBtn.textContent = open ? '展开' : '收起';
-  });
-
-  document.getElementById('btn-webim-raw-send')?.addEventListener('click', async () => {
-    const method = document.getElementById('webim-raw-method')?.value || 'GET';
-    const rawPath = (document.getElementById('webim-raw-path')?.value || '').trim()
-      .replace(/^https?:\/\/api\.weibo\.com/, '').replace(/^\/+/, '').replace(/^webim\//, '');
-    const out = document.getElementById('webim-raw-output');
-    const meta = document.getElementById('webim-raw-meta');
-    if (!rawPath) {
-      showToast('请输入 /webim/ 之后的接口路径', 'error');
-      return;
-    }
-    let params = {};
-    try {
-      params = JSON.parse(document.getElementById('webim-raw-params')?.value || '{}') || {};
-    } catch (err) {
-      showToast(`参数 JSON 格式错误: ${err.message}`, 'error');
-      return;
-    }
-    const qs = new URLSearchParams();
-    Object.entries(params).forEach(([k, v]) => {
-      if (v === null || v === undefined) return;
-      qs.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
-    });
-    let url = `/webim/${rawPath}`;
-    const opts = { method };
-    if (method === 'GET') {
-      if (qs.toString()) url += `?${qs.toString()}`;
-    } else {
-      opts.headers = { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' };
-      opts.body = qs.toString();
-    }
-    if (out) out.textContent = '请求中...';
-    const started = performance.now();
-    try {
-      const res = await fetch(url, opts);
-      const text = await res.text();
-      const cost = Math.round(performance.now() - started);
-      const upstream = res.headers.get('X-Weibo-Passthrough-Upstream') || '';
-      if (meta) meta.textContent = `${method} ${url} → HTTP ${res.status} · ${cost}ms${upstream ? ' · 上游 ' + upstream : ''}`;
-      let pretty = text;
-      try { pretty = JSON.stringify(JSON.parse(text), null, 2); } catch (_) { /* non-JSON */ }
-      if (out) out.textContent = pretty;
-    } catch (err) {
-      if (out) out.textContent = `请求失败: ${err.message}`;
-    }
-  });
-}
 async function loadChatView() {
-  await Promise.all([fetchChatStatus(), fetchChatContacts()]);
+  await Promise.all([fetchChatStatus(), fetchChatContacts(), fetchChatVoiceDirectory()]);
   if (state.chatActiveTargetId) {
     await fetchChatMessages();
   }
@@ -2444,26 +3100,42 @@ async function loadChatView() {
 async function fetchChatStatus() {
   const bar = document.getElementById('chat-auth-bar');
   if (!bar) return;
+  const checkBtn = document.getElementById('btn-chat-check-auth');
+  // Re-checking the connection never blanks the status bar that is already on screen.
+  const keepCurrent = state.chatStatus !== null;
+  if (checkBtn) {
+    checkBtn.disabled = true;
+    checkBtn.classList.add('is-loading');
+  }
   try {
     const res = await fetch('/api/chat/status');
     const json = await res.json();
-    renderChatTrace(json);
+    if (!res.ok || (json.code !== undefined && json.code !== 200)) throw new Error(json.message || ('HTTP ' + res.status));
     const data = json.data || {};
     state.chatStatus = data;
     if (data.authenticated) {
-      const avatarSrc = data.avatar_hd || data.avatar || '';
-      const avatar = avatarSrc ? `<img src="${escapeHtml(proxyWeiboImageUrl(avatarSrc))}" alt="avatar" style="width:24px;height:24px;border-radius:50%;vertical-align:middle;margin-right:6px;">` : '';
+      const name = data.screen_name || data.uid || '已登录';
       bar.className = 'publish-auth-bar auth-ok';
-      bar.innerHTML = `<span>✅ ${avatar}WebIM 已连接：<strong>${escapeHtml(data.screen_name || data.uid)}</strong> (UID: <code>${escapeHtml(data.uid)}</code>)</span><span style="font-size:0.78rem;opacity:0.85;">接口源: api.weibo.com/webim (source=209678993)</span>`;
+      bar.innerHTML = `<span>私信已连接：<strong>${escapeHtml(name)}</strong></span>`;
     } else {
       bar.className = 'publish-auth-bar auth-warn';
-      bar.innerHTML = `<span>⚠️ ${escapeHtml(data.message || '私信 WebIM 未登录或 Cookie 已失效')}</span><a href="/settings" style="color:var(--accent-cyan);font-size:0.82rem;">前往配置 Cookie →</a>`;
+      bar.innerHTML = `<span>${escapeHtml(data.message || '私信未登录，请更新 Cookie')}</span><a href="/settings">更新 Cookie →</a>`;
     }
   } catch (err) {
-    bar.className = 'publish-auth-bar auth-warn';
-    bar.innerHTML = `<span>❌ 检查私信登录态失败: ${escapeHtml(err.message)}</span>`;
+    if (keepCurrent) {
+      showToast('刷新私信状态失败：' + (err.message || '未知错误'), 'error');
+    } else {
+      bar.className = 'publish-auth-bar auth-warn';
+      bar.innerHTML = `<span>连接私信失败：${escapeHtml(err.message)}</span>`;
+    }
+  } finally {
+    if (checkBtn) {
+      checkBtn.disabled = false;
+      checkBtn.classList.remove('is-loading');
+    }
   }
 }
+
 
 async function fetchChatContacts() {
   const listEl = document.getElementById('chat-contacts-list');
@@ -2476,9 +3148,22 @@ async function fetchChatContacts() {
   });
   if (kw) params.set('keyword', kw);
 
+  const requestId = ++state.chatContactsRequest;
+  const keepCurrent = state.chatContacts.length > 0 && listEl.childElementCount > 0;
+  state.chatContactsLoading = true;
+  setRefreshIcon('btn-chat-refresh-contacts', true);
+  if (keepCurrent) {
+    setRefreshBusy(listEl, true, true);
+  } else {
+    listEl.innerHTML = renderLoadingSkeleton('chat-contacts', '正在加载会话…');
+    setRefreshBusy(listEl, true, false);
+  }
+
   try {
     const res = await fetch(`/api/chat/contacts?${params.toString()}`);
     const json = await res.json();
+    if (requestId !== state.chatContactsRequest) return;
+    if (!res.ok || (json.code !== undefined && json.code !== 200)) throw new Error(json.message || ('HTTP ' + res.status));
     renderChatTrace(json);
     const data = json.data || {};
     const contacts = data.contacts || [];
@@ -2521,7 +3206,18 @@ async function fetchChatContacts() {
       });
     });
   } catch (err) {
-    listEl.innerHTML = `<div style="text-align:center;color:var(--accent-rose);padding:24px;font-size:0.84rem;">加载会话失败: ${escapeHtml(err.message)}</div>`;
+    if (requestId !== state.chatContactsRequest) return;
+    if (keepCurrent) {
+      showToast('刷新会话失败：' + (err.message || '未知错误'), 'error');
+    } else {
+      listEl.innerHTML = `<div style="text-align:center;color:var(--accent-rose);padding:24px;font-size:0.84rem;">加载会话失败: ${escapeHtml(err.message)}</div>`;
+    }
+  } finally {
+    if (requestId === state.chatContactsRequest) {
+      state.chatContactsLoading = false;
+      setRefreshBusy(listEl, false);
+      setRefreshIcon('btn-chat-refresh-contacts', false);
+    }
   }
 }
 
@@ -2532,6 +3228,9 @@ function selectChatTarget(targetId, targetName = '', isGroup = null) {
   state.chatActiveTargetId = cleanId;
   state.chatActiveTargetName = targetName || cleanId;
   state.chatActiveIsGroup = groupFlag;
+  state.chatMessages = [];
+  state.chatMessagesLoaded = false;
+  renderChatMessages();
 
   const titleEl = document.getElementById('chat-active-title');
   const subEl = document.getElementById('chat-active-subtitle');
@@ -2558,9 +3257,64 @@ function selectChatTarget(targetId, targetName = '', isGroup = null) {
   fetchChatMessages();
 }
 
+// The WebIM direct history is newest-first but group history is oldest-first.
+// Normalize both to chronological order based on message time, then numeric mid.
+function sortChatMessagesChronologically(messages) {
+  return (Array.isArray(messages) ? messages : [])
+    .map((message, originalIndex) => ({message, originalIndex}))
+    .sort((a, b) => {
+      const timeA = Date.parse(String(a.message?.created_at || '').trim());
+      const timeB = Date.parse(String(b.message?.created_at || '').trim());
+      if (Number.isFinite(timeA) && Number.isFinite(timeB) && timeA !== timeB) {
+        return timeA - timeB;
+      }
+      const midA = String(a.message?.mid || '').trim();
+      const midB = String(b.message?.mid || '').trim();
+      if (/^\d+$/.test(midA) && /^\d+$/.test(midB)) {
+        const bigMidA = BigInt(midA);
+        const bigMidB = BigInt(midB);
+        if (bigMidA !== bigMidB) return bigMidA < bigMidB ? -1 : 1;
+      }
+      return a.originalIndex - b.originalIndex;
+    })
+    .map(entry => entry.message);
+}
+
+const CHAT_VOICE_WAVE_HEIGHTS = [34, 61, 43, 82, 58, 96, 72, 49, 88, 63, 39, 68, 45];
+
+function renderChatVoiceCard(message) {
+  const ids = (Array.isArray(message.voice_ids) ? message.voice_ids : [])
+    .map(id => String(id ?? '').trim())
+    .filter(Boolean);
+  const bars = CHAT_VOICE_WAVE_HEIGHTS.map(height => `<i style="--wave-height:${height}%"></i>`).join('');
+  const idMarkup = ids.length
+    ? `<span class="chat-voice-label">音频 ID</span>${ids.map(id => `<code class="chat-voice-id">${escapeHtml(id)}</code>`).join('')}`
+    : '<code class="chat-voice-id chat-voice-id-missing">未提供可下载的音频 ID</code>';
+  return `<div class="chat-voice-card">
+    <span class="chat-voice-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="9" y="3.5" width="6" height="10.5" rx="3"></rect><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5M8.5 20.5h7"></path></svg></span>
+    <strong class="chat-voice-title">语音消息</strong>
+    <span class="chat-voice-wave" aria-hidden="true">${bars}</span>
+    <span class="chat-voice-meta">${idMarkup}</span>
+  </div>`;
+}
+
 async function fetchChatMessages() {
   const box = document.getElementById('chat-messages-box');
   if (!box || !state.chatActiveTargetId) return;
+  const targetKey = (state.chatActiveIsGroup ? 'g:' : 'u:') + state.chatActiveTargetId + (state.chatUnfollowBox ? ':unfollow' : ':follow');
+  // Refreshing the conversation on screen keeps the current messages until the new ones arrive.
+  const keepCurrent = box.dataset.targetKey === targetKey && state.chatMessages.length > 0;
+  const requestId = ++state.chatMessageRequest;
+  state.chatMessagesLoading = true;
+  if (keepCurrent) {
+    setRefreshBusy(box, true, true);
+  } else {
+    delete box.dataset.targetKey;
+    state.chatMessagesLoaded = false;
+    box.innerHTML = renderLoadingSkeleton('chat-messages', '正在读取消息…');
+    setRefreshBusy(box, true, false);
+  }
+  updateChatVoiceControls();
 
   const params = new URLSearchParams({
     count: '30',
@@ -2575,12 +3329,42 @@ async function fetchChatMessages() {
   try {
     const res = await fetch(`/api/chat/messages?${params.toString()}`);
     const json = await res.json();
+    if (requestId !== state.chatMessageRequest) return;
     renderChatTrace(json);
     const data = json.data || {};
-    const messages = (data.messages || []).slice().reverse();
+    if (!res.ok || !data.ok) throw new Error(data.message || json.message || '读取消息失败');
+    state.chatMessages = sortChatMessagesChronologically(data.messages || data.items || []);
+    state.chatMessagesLoaded = true;
+    box.dataset.targetKey = targetKey;
+    renderChatMessages();
+  } catch (err) {
+    if (requestId !== state.chatMessageRequest) return;
+    if (keepCurrent) {
+      showToast('刷新消息失败：' + (err.message || '未知错误'), 'error');
+    } else {
+      state.chatMessages = [];
+      state.chatMessagesLoaded = false;
+      box.innerHTML = `<div class="chat-voice-error">加载消息失败: ${escapeHtml(err.message)}</div>`;
+    }
+  } finally {
+    if (requestId === state.chatMessageRequest) {
+      state.chatMessagesLoading = false;
+      setRefreshBusy(box, false);
+      updateChatVoiceControls();
+    }
+  }
+}
+
+
+function renderChatMessages() {
+    const box = document.getElementById('chat-messages-box');
+    if (!box) return;
+    const messages = state.chatMessages.filter(m => !state.chatVoicesOnly || m.is_voice);
+    updateChatVoiceControls();
 
     if (!messages.length) {
-      box.innerHTML = `<div style="text-align:center;color:var(--text-dim);padding:48px 20px;font-size:0.86rem;">${escapeHtml(data.message || '暂无历史消息')}</div>`;
+      const hint = !state.chatActiveTargetId ? '请选择会话查看消息' : (!state.chatMessagesLoaded ? '正在读取消息…' : (state.chatVoicesOnly ? '本页没有语音消息' : '暂无历史消息'));
+      box.innerHTML = `<div style="text-align:center;color:var(--text-dim);padding:48px 20px;font-size:0.86rem;">${hint}</div>`;
       return;
     }
 
@@ -2590,9 +3374,14 @@ async function fetchChatMessages() {
       const senderUid = String(m.sender_uid || '');
       const isMine = myUid && senderUid === myUid;
       const alignClass = isMine ? 'chat-msg-mine' : 'chat-msg-other';
-      const fidsBadge = (m.fids && m.fids.length)
+      const fidsBadge = (!m.is_voice && m.fids && m.fids.length)
         ? `<div style="margin-top:6px;font-size:0.76rem;color:var(--accent-cyan);">📎 附件 FID: <code>${escapeHtml(m.fids.join(', '))}</code> (media_type=${escapeHtml(String(m.media_type || 0))})</div>`
         : '';
+      const rawText = String(m.text || '').trim();
+      const hasVoiceCaption = rawText && rawText !== '分享语音' && rawText !== '(空消息或富媒体消息)';
+      const messageBody = m.is_voice
+        ? `${hasVoiceCaption ? `<div class="chat-msg-text chat-voice-caption">${escapeHtml(rawText)}</div>` : ''}${renderChatVoiceCard(m)}`
+        : `<div class="chat-msg-text">${escapeHtml(m.text || '(空消息或富媒体消息)')}</div>${fidsBadge}`;
       return `
         <div class="chat-msg-item ${alignClass}" data-mid="${escapeHtml(mid)}">
           <div class="chat-msg-meta">
@@ -2600,9 +3389,8 @@ async function fetchChatMessages() {
             <span>${escapeHtml(m.created_at || '')}</span>
             <span style="opacity:0.65;">MID: ${escapeHtml(mid)}</span>
           </div>
-          <div class="chat-msg-bubble">
-            <div class="chat-msg-text">${escapeHtml(m.text || '(空消息或富媒体消息)')}</div>
-            ${fidsBadge}
+          <div class="chat-msg-bubble${m.is_voice ? ' chat-msg-bubble-voice' : ''}">
+            ${messageBody}
           </div>
           <div class="chat-msg-actions">
             ${isMine ? `<button type="button" class="btn-link-action chat-action-recall" data-mid="${escapeHtml(mid)}">↩️ 撤回</button>` : ''}
@@ -2620,9 +3408,97 @@ async function fetchChatMessages() {
     box.querySelectorAll('.chat-action-delete').forEach(btn => {
       btn.addEventListener('click', () => handleChatDeleteMsg(btn.getAttribute('data-mid')));
     });
-  } catch (err) {
-    box.innerHTML = `<div style="text-align:center;color:var(--accent-rose);padding:32px;font-size:0.85rem;">加载消息失败: ${escapeHtml(err.message)}</div>`;
+}
+
+function updateChatVoiceControls() {
+  const voices = state.chatMessages.filter(m => m.is_voice);
+  const count = document.getElementById('chat-voice-count');
+  if (count) count.textContent = state.chatMessagesLoaded ? `本页 ${state.chatMessages.length} 条消息 · ${voices.length} 条语音` : '选择会话后查看最近 30 条消息中的语音';
+  const download = document.getElementById('btn-chat-download-voices');
+  if (download) {
+    download.disabled = state.chatVoiceDownloading || !state.chatMessagesLoaded || !voices.length;
+    download.textContent = state.chatVoiceDownloading ? '⏳ 正在下载…' : '⬇️ 下载本页语音';
   }
+  const refresh = document.getElementById('btn-chat-refresh-msgs');
+  if (refresh) {
+    refresh.disabled = !state.chatActiveTargetId || !!state.chatMessagesLoading;
+    refresh.classList.toggle('is-loading', !!state.chatMessagesLoading);
+  }
+  const directory = state.chatVoiceDirectory;
+  const path = document.getElementById('chat-voice-directory');
+  if (path) {
+    const suffix = directory?.exists === false
+      ? '（下载后创建）'
+      : directory?.directory_token ? '' : '（仅可在运行服务的电脑上打开）';
+    path.textContent = directory?.path ? `${directory.path}${suffix}` : '暂无法读取目录';
+  }
+  const open = document.getElementById('btn-chat-open-voice-dir');
+  if (open) open.disabled = !directory?.directory_token;
+}
+
+async function fetchChatVoiceDirectory() {
+  // Keep the exact last download directory available across conversation changes.
+  if (state.chatVoiceDirectory?.directory_token) return;
+  try {
+    const res = await fetch('/api/chat/voices/directory');
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.message || '读取目录失败');
+    if (!state.chatVoiceDirectory?.directory_token) state.chatVoiceDirectory = json.data || null;
+  } catch (_) { /* Download remains usable if directory lookup fails. */ }
+  updateChatVoiceControls();
+}
+
+async function downloadChatVoices() {
+  if (state.chatVoiceDownloading || !state.chatActiveTargetId || !state.chatMessagesLoaded) return;
+  const payload = {count: 30, unfollow: state.chatUnfollowBox};
+  payload[state.chatActiveIsGroup ? 'gid' : 'uid'] = state.chatActiveTargetId;
+  const targetName = state.chatActiveTargetName || state.chatActiveTargetId;
+  const result = document.getElementById('chat-voice-result');
+  state.chatVoiceDownloading = true;
+  updateChatVoiceControls();
+  if (result) { result.hidden = false; result.textContent = `正在下载 ${targetName} 最近 30 条消息中的语音，请稍候…`; }
+  try {
+    const res = await fetch('/api/chat/voices/download', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+    });
+    const json = await res.json();
+    renderChatTrace(json);
+    const data = json.data || {};
+    if (data.directory_token) state.chatVoiceDirectory = {path: data.output_dir, exists: true, directory_token: data.directory_token};
+    const items = Array.isArray(data.items) ? data.items : [];
+    const summary = `${targetName}：新下载 ${data.downloaded || 0}，已存在 ${data.skipped || 0}，失败 ${data.failed || 0}`;
+    if (result) result.innerHTML = `<div class="${data.ok ? 'chat-voice-success' : 'chat-voice-error'}">${escapeHtml(summary)}</div><div>${escapeHtml(data.message || json.message || '')}</div>${items.length ? `<details><summary>查看 ${items.length} 项结果</summary><ul>${items.map(item => `<li class="${item.status === 'failed' ? 'chat-voice-error' : ''}">${escapeHtml(item.voice_id || '未知语音')} · ${escapeHtml(({downloaded: '已下载', skipped: '已存在', failed: '失败'})[item.status] || item.status)}${item.error ? '：' + escapeHtml(item.error) : ''}${item.path ? ' · ' + escapeHtml(item.path) : ''}</li>`).join('')}</ul></details>` : ''}`;
+    showToast(data.ok ? summary : (data.message || json.message || '语音下载失败'), data.ok ? 'success' : 'error');
+  } catch (err) {
+    if (result) result.textContent = `下载失败：${err.message}`;
+    showToast(`语音下载失败：${err.message}`, 'error');
+  } finally {
+    state.chatVoiceDownloading = false;
+    updateChatVoiceControls();
+  }
+}
+
+async function openChatVoiceDirectory() {
+  const token = state.chatVoiceDirectory?.directory_token;
+  if (!token) return;
+  const button = document.getElementById('btn-chat-open-voice-dir');
+  if (button) button.disabled = true;
+  try {
+    const res = await fetch('/api/chat/voices/open-directory', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({directory_token: token})
+    });
+    const json = await res.json();
+    if (!res.ok || !json.data?.ok) {
+      // 服务重启/目录被删后旧令牌会失效；清除后重新读取默认目录，403 则保持禁用。
+      if ([400, 403, 404].includes(res.status) && state.chatVoiceDirectory?.directory_token === token) {
+        state.chatVoiceDirectory = {...state.chatVoiceDirectory, exists: res.status === 404 ? false : state.chatVoiceDirectory.exists, directory_token: ''};
+        if (res.status !== 403) await fetchChatVoiceDirectory();
+      }
+      throw new Error(json.message || '打开目录失败');
+    }
+    showToast(json.message || '已请求在运行服务的电脑上打开音频目录', 'success');
+  } catch (err) { showToast(err.message, 'error'); }
+  finally { updateChatVoiceControls(); }
 }
 
 async function submitChatMessage(dryRun = false) {
@@ -2813,7 +3689,12 @@ function clearChatSelectedFile() {
 }
 
 function initChatCenter() {
-  initWebimRawConsole();
+  document.getElementById('chat-voices-only')?.addEventListener('change', e => {
+    state.chatVoicesOnly = e.target.checked;
+    renderChatMessages();
+  });
+  document.getElementById('btn-chat-download-voices')?.addEventListener('click', downloadChatVoices);
+  document.getElementById('btn-chat-open-voice-dir')?.addEventListener('click', openChatVoiceDirectory);
   document.getElementById('btn-chat-check-auth')?.addEventListener('click', fetchChatStatus);
   document.getElementById('btn-chat-refresh-contacts')?.addEventListener('click', fetchChatContacts);
   document.getElementById('btn-chat-search')?.addEventListener('click', fetchChatContacts);
@@ -2825,14 +3706,22 @@ function initChatCenter() {
   const unfollowBoxBtn = document.getElementById('btn-chat-box-unfollow');
   normalBoxBtn?.addEventListener('click', () => {
     state.chatUnfollowBox = false;
-    normalBoxBtn.className = 'btn btn-primary btn-sm';
-    if (unfollowBoxBtn) unfollowBoxBtn.className = 'btn btn-secondary btn-sm';
+    normalBoxBtn.className = 'wb-segment-btn active';
+    normalBoxBtn.setAttribute('aria-pressed', 'true');
+    if (unfollowBoxBtn) {
+      unfollowBoxBtn.className = 'wb-segment-btn';
+      unfollowBoxBtn.setAttribute('aria-pressed', 'false');
+    }
     fetchChatContacts();
   });
   unfollowBoxBtn?.addEventListener('click', () => {
     state.chatUnfollowBox = true;
-    unfollowBoxBtn.className = 'btn btn-primary btn-sm';
-    if (normalBoxBtn) normalBoxBtn.className = 'btn btn-secondary btn-sm';
+    unfollowBoxBtn.className = 'wb-segment-btn active';
+    unfollowBoxBtn.setAttribute('aria-pressed', 'true');
+    if (normalBoxBtn) {
+      normalBoxBtn.className = 'wb-segment-btn';
+      normalBoxBtn.setAttribute('aria-pressed', 'false');
+    }
     fetchChatContacts();
   });
 
@@ -2874,5 +3763,3 @@ function initChatCenter() {
     }
   });
 }
-
-

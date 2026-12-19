@@ -252,6 +252,12 @@ python skills/weibo-viewer/scripts/weibo_ctl.py chat contacts --keyword "测试"
 python skills/weibo-viewer/scripts/weibo_ctl.py chat messages --uid 1669879400 --limit 20
 python skills/weibo-viewer/scripts/weibo_ctl.py chat messages --gid 4912345678901234 --limit 20
 
+# 3.1 只列出语音消息（只读；历史消息附带 is_voice/voice_ids/voice_urls）
+python skills/weibo-viewer/scripts/weibo_ctl.py chat voices --uid 1669879400 --limit 20
+
+# 3.2 显式下载一页历史中的 MP3（默认 weibo_data/chat_voices/YYYYMMDD；不加 --download 不会保存文件）
+python skills/weibo-viewer/scripts/weibo_ctl.py chat voices --uid 1669879400 --download --out "./voices"
+
 # 4. 干跑预检或发送单聊/群聊消息（支持 --file 携带图片或文件附件）
 python skills/weibo-viewer/scripts/weibo_ctl.py chat send --uid 1669879400 --text "你好" --dry-run
 python skills/weibo-viewer/scripts/weibo_ctl.py chat send --uid 1669879400 --text "发送图片" --file ./pic.jpg
@@ -265,6 +271,8 @@ python skills/weibo-viewer/scripts/weibo_ctl.py chat read --uid 1669879400
 python skills/weibo-viewer/scripts/weibo_ctl.py chat raw --path query_primary_info.json
 python skills/weibo-viewer/scripts/weibo_ctl.py chat raw --path 2/direct_messages/contacts.json --param count=10
 ```
+
+> **语音下载**：需要有效登录 Cookie 与明确下载请求。服务在线时通过 `POST /api/chat/voices/download` 由服务端下载，`--out` 也指服务端目录（离线本地模式则保存到本地）；文件名为 `<voice_id>.mp3`，有效已存文件跳过，失败或校验不通过的响应不会落盘。仅处理私信/群聊历史的一页，不覆盖公开微博抓取，也不转写音频。
 
 ---
 
@@ -294,7 +302,7 @@ python skills/weibo-viewer/scripts/weibo_ctl.py chat raw --path 2/direct_message
    - 目标博主管理：python .agents/skills/weibo-viewer/scripts/weibo_ctl.py users [list|add|remove]
    - 启停任务调度：python .agents/skills/weibo-viewer/scripts/weibo_ctl.py start / stop / restart
    - 微博发布管理：python .agents/skills/weibo-viewer/scripts/weibo_ctl.py publish [status|post|list|visibility|edit|delete]
-   - 私信与群聊管理：python .agents/skills/weibo-viewer/scripts/weibo_ctl.py chat [status|contacts|messages|send|recall|delete|read]
+   - 私信与群聊管理：python .agents/skills/weibo-viewer/scripts/weibo_ctl.py chat [status|contacts|messages|voices|send|recall|delete|read]
    - 运行日志与Cookie：python .agents/skills/weibo-viewer/scripts/weibo_ctl.py logs / cookie
 3. 运行 `status` 子命令验证安装，完成后告诉我你已就绪，随时可以按我的指令爬取微博、发布博文或检索数据！
 ```

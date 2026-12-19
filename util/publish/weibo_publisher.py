@@ -1071,3 +1071,374 @@ class WeiboPublisher:
             "total": len(items),
             "msg": "获取成功",
         }
+
+    def list_following_posts(self, max_id: str = "", count: int = 20) -> dict:
+        """Fetch the read-only timeline of accounts followed by the current user.
+
+        The upstream friend timeline returns pages newest-first and uses max_id as
+        a cursor; it is not a page number. Advertised posts are filtered out.
+        """
+        cursor = str(max_id or "").strip()
+        if cursor and not re.fullmatch(r"[0-9]+", cursor):
+            return {
+                "ok": False,
+                "items": [],
+                "next_max_id": "",
+                "has_more": False,
+                "msg": "max_id 必须是数字游标",
+            }
+        try:
+            limit = max(1, min(int(count), 100))
+        except (TypeError, ValueError):
+            limit = 20
+
+        sess = self.ensure_session()
+        if not sess.get("ok"):
+            return {
+                "ok": False,
+                "items": [],
+                "next_max_id": "",
+                "has_more": False,
+                "msg": sess.get("message") or "未登录",
+            }
+
+        self._sync_xsrf_header()
+        params = {
+            "list_id": "",
+            "refresh": 0 if cursor else 4,
+            "since_id": 0,
+            "max_id": int(cursor) if cursor else 0,
+            "count": limit,
+        }
+        try:
+            resp = self.session.get(
+                FOLLOWING_TIMELINE_URL,
+                params=params,
+                timeout=self.timeout,
+            )
+            self._record_trace("GET", "/ajax/feed/friendstimeline", getattr(resp, "status_code", 200))
+            js = resp.json()
+        except (RequestException, ValueError) as exc:
+            return {
+                "ok": False,
+                "items": [],
+                "next_max_id": "",
+                "has_more": False,
+                "msg": f"加载关注微博失败: {exc}",
+            }
+
+        if not isinstance(js, dict) or not (isinstance(js.get("ok"), (int, float)) and js["ok"] > 0):
+            return {
+                "ok": False,
+                "items": [],
+                "next_max_id": "",
+                "has_more": False,
+                "msg": (js.get("msg") if isinstance(js, dict) else "")
+                or f"加载关注微博失败 (ok={js.get('ok') if isinstance(js, dict) else '?'})",
+            }
+
+        raw_list = js.get("statuses") if isinstance(js.get("statuses"), list) else []
+        items = []
+        seen = set()
+        for post in raw_list:
+            item = _normalize_following_post(post)
+            if not item or item["mid"] in seen:
+                continue
+            seen.add(item["mid"])
+            items.append(item)
+
+        next_cursor = str(js.get("max_id_str") or js.get("max_id") or "")
+        if not re.fullmatch(r"[0-9]+", next_cursor):
+            next_cursor = ""
+        has_more = bool(raw_list) and bool(next_cursor) and next_cursor != cursor
+        return {
+            "ok": True,
+            "uid": self._uid,
+            "screen_name": self._screen_name,
+            "items": items,
+            "next_max_id": next_cursor if has_more else "",
+            "has_more": has_more,
+            "total_number": _safe_int(js.get("total_number")),
+            "msg": "获取关注微博成功",
+        }
+
+    def list_following_users(self, page: int = 1) -> dict:
+        """Fetch the accounts followed by the current user (20 per upstream page).
+
+        Weibo can omit some accounts from this list (`has_filtered_attentions`);
+        `filtered` reports that upstream condition without inventing extra rows.
+        """
+        try:
+            page_num = max(1, int(page))
+        except (TypeError, ValueError):
+            page_num = 1
+
+        failure = {
+            "ok": False,
+            "items": [],
+            "page": page_num,
+            "has_more": False,
+            "total_number": 0,
+            "filtered": False,
+        }
+        sess = self.ensure_session()
+        if not sess.get("ok"):
+            return {**failure, "msg": sess.get("message") or "未登录"}
+        if not self._uid:
+            return {**failure, "msg": "未能获取到当前登录账号 UID"}
+
+        self._sync_xsrf_header()
+        try:
+            resp = self.session.get(
+                FOLLOWING_USERS_URL,
+                params={"uid": self._uid, "page": page_num},
+                timeout=self.timeout,
+            )
+            self._record_trace(
+                "GET", "/ajax/friendships/friends", getattr(resp, "status_code", 200)
+            )
+            js = resp.json()
+        except (RequestException, ValueError) as exc:
+            return {**failure, "msg": f"加载关注用户失败: {exc}"}
+
+        if not isinstance(js, dict) or not isinstance(js.get("users"), list):
+            msg = ""
+            if isinstance(js, dict):
+                msg = str(js.get("msg") or js.get("message") or "")
+            return {**failure, "msg": msg or "加载关注用户失败"}
+        if js.get("ok") is not None and _safe_int(js.get("ok")) <= 0:
+            msg = str(js.get("msg") or js.get("message") or "")
+            return {**failure, "msg": msg or "加载关注用户失败"}
+
+        raw_users = js.get("users") or []
+        items = []
+        seen = set()
+        for user in raw_users:
+            item = _normalize_following_user(user)
+            if not item or item["uid"] in seen:
+                continue
+            seen.add(item["uid"])
+            items.append(item)
+
+        next_cursor = _safe_int(js.get("next_cursor"))
+        previous_cursor = _safe_int(js.get("previous_cursor"))
+        has_more = bool(raw_users) and next_cursor > 0 and next_cursor != previous_cursor
+        return {
+            "ok": True,
+            "items": items,
+            "page": page_num,
+            "has_more": has_more,
+            "total_number": _safe_int(js.get("total_number")),
+            "filtered": bool(js.get("has_filtered_attentions")),
+            "msg": "获取关注用户成功",
+        }
+
+    def get_long_text(self, mid: str) -> dict:
+        """Fetch the plain-text body of a long Weibo post on demand."""
+        mid_str = str(mid or "").strip()
+        if not re.fullmatch(r"[0-9]+", mid_str):
+            return {"ok": False, "mid": mid_str, "text": "", "msg": "微博 mid 格式无效"}
+
+        sess = self.ensure_session()
+        if not sess.get("ok"):
+            return {"ok": False, "mid": mid_str, "text": "", "msg": sess.get("message") or "未登录"}
+
+        self._sync_xsrf_header()
+        try:
+            resp = self.session.get(
+                LONGTEXT_URL,
+                params={"id": mid_str},
+                timeout=self.timeout,
+            )
+            self._record_trace("GET", "/ajax/statuses/longtext", getattr(resp, "status_code", 200))
+            js = resp.json()
+        except (RequestException, ValueError) as exc:
+            return {"ok": False, "mid": mid_str, "text": "", "msg": f"获取微博全文失败: {exc}"}
+
+        if not isinstance(js, dict) or js.get("ok") != 1:
+            return {
+                "ok": False,
+                "mid": mid_str,
+                "text": "",
+                "msg": (js.get("msg") if isinstance(js, dict) else "") or "获取微博全文失败",
+            }
+        data = js.get("data") if isinstance(js.get("data"), dict) else {}
+        text = data.get("longTextContent_raw") or data.get("longTextContent") or ""
+        if not isinstance(text, str) or not text:
+            return {"ok": False, "mid": mid_str, "text": "", "msg": "未能获取微博全文"}
+        return {"ok": True, "mid": mid_str, "text": text, "msg": "获取全文成功"}
+
+
+FOLLOWING_USERS_URL = "https://weibo.com/ajax/friendships/friends"
+FOLLOWING_TIMELINE_URL = "https://weibo.com/ajax/feed/friendstimeline"
+LONGTEXT_URL = "https://weibo.com/ajax/statuses/longtext"
+
+
+def _safe_dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _safe_int(value) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _safe_http_url(value) -> str:
+    text = str(value or "").strip()
+    if text.startswith("//"):
+        text = "https:" + text
+    return text if re.match(r"^https?://", text, flags=re.I) else ""
+
+
+def _normalize_following_user(user) -> dict | None:
+    """Convert a followed-user entry to the small shape used by the left user list."""
+    user = _safe_dict(user)
+    uid = str(user.get("idstr") or user.get("id") or "")
+    if not uid:
+        return None
+    return {
+        "uid": uid,
+        "screen_name": str(user.get("screen_name") or user.get("name") or ""),
+        "avatar": normalize_weibo_image_url(
+            user.get("profile_image_url") or user.get("avatar_large") or user.get("avatar_hd") or ""
+        ),
+        "verified": bool(user.get("verified")),
+        "follow_me": bool(user.get("follow_me")),
+        "url": f"https://weibo.com/u/{uid}",
+    }
+
+def _normalize_following_author(user) -> dict:
+    user = _safe_dict(user)
+    author_id = str(user.get("idstr") or user.get("id") or "")
+    return {
+        "id": author_id,
+        "idstr": author_id,
+        "screen_name": str(user.get("screen_name") or ""),
+        "avatar": normalize_weibo_image_url(
+            user.get("profile_image_url") or user.get("avatar_large") or ""
+        ),
+        "verified": bool(user.get("verified")),
+    }
+
+
+def _normalize_following_pics(post) -> list[dict]:
+    post = _safe_dict(post)
+    pic_ids = post.get("pic_ids") if isinstance(post.get("pic_ids"), list) else []
+    pic_infos = post.get("pic_infos") if isinstance(post.get("pic_infos"), dict) else {}
+    if not pic_ids:
+        pic_ids = list(pic_infos.keys())
+    pics = []
+    seen = set()
+    for pid in pic_ids:
+        if not isinstance(pid, (str, int)) or str(pid) in seen:
+            continue
+        pid = str(pid)
+        seen.add(pid)
+        info = _safe_dict(pic_infos.get(pid))
+        thumb_raw = (
+            _safe_dict(info.get("bmiddle")).get("url")
+            or _safe_dict(info.get("thumbnail")).get("url")
+            or _safe_dict(info.get("large")).get("url")
+            or f"https://wx1.sinaimg.cn/bmiddle/{pid}.jpg"
+        )
+        large_raw = (
+            _safe_dict(info.get("large")).get("url")
+            or _safe_dict(info.get("mw2000")).get("url")
+            or _safe_dict(info.get("original")).get("url")
+            or f"https://wx1.sinaimg.cn/large/{pid}.jpg"
+        )
+        pics.append(
+            {
+                "pid": pid,
+                "url": normalize_weibo_image_url(thumb_raw),
+                "large_url": normalize_weibo_image_url(large_raw),
+            }
+        )
+    return pics
+
+
+def _normalize_following_video(post):
+    post = _safe_dict(post)
+    page_info = _safe_dict(post.get("page_info"))
+    media = _safe_dict(page_info.get("media_info"))
+    if media.get("media_type") != "video":
+        return None
+    big = _safe_dict(media.get("big_pic_info"))
+    cover_raw = ""
+    for key in ("pic_big", "pic_middle", "pic_small"):
+        cover_raw = _safe_dict(big.get(key)).get("url") or ""
+        if cover_raw:
+            break
+    if not cover_raw:
+        cover_raw = media.get("cover_url") or page_info.get("page_pic") or ""
+    cover = normalize_weibo_image_url(cover_raw) if cover_raw else ""
+    link = _safe_http_url(media.get("h5_url")) or _safe_http_url(page_info.get("page_url"))
+    if not cover and not link:
+        return None
+    duration_val = media.get("duration")
+    try:
+        duration = max(0, int(float(duration_val or 0)))
+    except (TypeError, ValueError):
+        duration = 0
+    return {"cover": cover, "url": link, "duration": duration}
+
+
+def _normalize_following_retweeted(post):
+    post = _safe_dict(post)
+    if not post:
+        return None
+    author = _normalize_following_author(post.get("user"))
+    mid = str(post.get("idstr") or post.get("id") or post.get("mid") or "")
+    mblogid = str(post.get("mblogid") or "")
+    url = (
+        f"https://weibo.com/{author['idstr']}/{mblogid}"
+        if (author["idstr"] and mblogid)
+        else ""
+    )
+    return {
+        "mid": mid,
+        "idstr": mid,
+        "mblogid": mblogid,
+        "created_at": post.get("created_at") or "",
+        "text_raw": post.get("text_raw") or "",
+        "is_long_text": bool(post.get("isLongText")),
+        "author": author,
+        "pics": _normalize_following_pics(post),
+        "video": _normalize_following_video(post),
+        "url": url,
+    }
+
+
+def _normalize_following_post(post):
+    """Convert a friend timeline status to the small read-only UI shape."""
+    post = _safe_dict(post)
+    if not post or post.get("isAd"):
+        return None
+    mid = str(post.get("idstr") or post.get("id") or post.get("mid") or "")
+    if not mid:
+        return None
+    author = _normalize_following_author(post.get("user"))
+    mblogid = str(post.get("mblogid") or "")
+    retweeted = post.get("retweeted_status")
+    return {
+        "mid": mid,
+        "idstr": mid,
+        "mblogid": mblogid,
+        "created_at": post.get("created_at") or "",
+        "text_raw": post.get("text_raw") or "",
+        "is_long_text": bool(post.get("isLongText")),
+        "author": author,
+        "pics": _normalize_following_pics(post),
+        "video": _normalize_following_video(post),
+        "retweeted": _normalize_following_retweeted(retweeted) if retweeted else None,
+        "reposts_count": _safe_int(post.get("reposts_count")),
+        "comments_count": _safe_int(post.get("comments_count")),
+        "attitudes_count": _safe_int(post.get("attitudes_count")),
+        "url": (
+            f"https://weibo.com/{author['idstr']}/{mblogid}"
+            if (author["idstr"] and mblogid)
+            else ""
+        ),
+    }
